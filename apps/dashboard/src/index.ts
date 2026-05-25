@@ -370,8 +370,8 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
       cityStateZip = addr.slice(lastComma + 1).trim();
     }
   }
-  // Format 9-digit ZIPs as 12345-6789 (FSN reports e.g. "FL 328215485")
-  cityStateZip = cityStateZip.replace(/\b(\d{5})(\d{4})\b/, "$1-$2");
+  // FSN reports 9-digit ZIPs concatenated (e.g. "FL 328215485") — keep only the 5-digit base.
+  cityStateZip = cityStateZip.replace(/\b(\d{5})\d{4}\b/, "$1");
   const birthYear = firstOf(pi.birthYear as Partial<Record<string, string>>);
   return {
     fullName: name0,
