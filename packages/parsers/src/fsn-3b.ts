@@ -21,6 +21,7 @@ import type {
   Bureau,
   BureauAccountDetail,
   CreditReport,
+  PersonalInfo,
 } from "./types.ts";
 import {
   categorizeBureau,
@@ -275,6 +276,8 @@ export function parseFSN3B(html: string): CreditReport {
   // Report date
   const reportDate = $("#report-switcher option[selected]").text().trim() || null;
 
+  const personalInfo = extractPersonalInfo($);
+
   return {
     platform: "fsn",
     reportDate,
@@ -288,10 +291,117 @@ export function parseFSN3B(html: string): CreditReport {
     accounts,
     inquiries: [],
     publicRecords: [],
-    personalInfo: {},
+    personalInfo,
     warnings: [],
     errors: [],
   };
+}
+
+/**
+ * Personal Information grid: a `.d-grid.grid-cols-4` whose col-start-1 labels
+ * include both "Name" and "Date of Birth". Labels live on rows 2-7,
+ * values per bureau on cols 2/3/4. Multi-line values use <br> separators.
+ *
+ * Sample row layout:
+ *   row 2: Credit Report Date
+ *   row 3: Name (label is "Name<br>Also Known As:")
+ *   row 4: Date of Birth   (FSN gives year only, e.g. "1996")
+ *   row 5: Current Address (street<br>city, state zip)
+ *   row 6: Previous Address
+ *   row 7: Employer
+ */
+function extractPersonalInfo($: cheerio.CheerioAPI): PersonalInfo {
+  const info: PersonalInfo = {};
+
+  const grids = $("div.d-grid.grid-cols-4").toArray();
+  let $pi: cheerio.Cheerio<any> | null = null;
+  for (const grid of grids) {
+    const $grid = $(grid);
+    const labels = $grid
+      .find("p.grid-cell.col-start-1")
+      .map((_, el) => normalizeLabel($(el).text().split(/<br/i)[0]!))
+      .get();
+    if (labels.some((l) => l.startsWith("name")) && labels.some((l) => l.startsWith("date of birth"))) {
+      $pi = $grid;
+      break;
+    }
+  }
+  if (!$pi) return info;
+
+  // label row -> field
+  const FIELD_BY_ROW = new Map<number, "name" | "birthYear" | "currentAddress" | "previousAddresses" | "employer">();
+  $pi.find("p.grid-cell.col-start-1").each((_, el) => {
+    const $el = $(el);
+    const cls = $el.attr("class") || "";
+    const m = cls.match(/row-start-(\d+)/);
+    if (!m) return;
+    const row = parseInt(m[1]!, 10);
+    // Take only the first line of the label — "Name<br>Also Known As" → "name"
+    const html = $el.html() || "";
+    const firstLine = html.split(/<br\s*\/?>/i)[0] || "";
+    const labelText = normalizeLabel(cheerio.load(`<span>${firstLine}</span>`)("span").text());
+    if (labelText.startsWith("name")) FIELD_BY_ROW.set(row, "name");
+    else if (labelText.startsWith("date of birth")) FIELD_BY_ROW.set(row, "birthYear");
+    else if (labelText.startsWith("current address")) FIELD_BY_ROW.set(row, "currentAddress");
+    else if (labelText.startsWith("previous address")) FIELD_BY_ROW.set(row, "previousAddresses");
+    else if (labelText.startsWith("employer")) FIELD_BY_ROW.set(row, "employer");
+  });
+
+  // Pull value text preserving line breaks: replace <br> with \n, then trim.
+  function cellText($cell: cheerio.Cheerio<any>): string {
+    const html = $cell.html() || "";
+    const withNewlines = html.replace(/<br\s*\/?>/gi, "\n");
+    const text = cheerio.load(`<div>${withNewlines}</div>`)("div").text();
+    return text.replace(/ /g, " ").replace(/[ \t]+/g, " ").split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+  }
+
+  for (const bureau of BUREAUS) {
+    const col = COL_FOR_BUREAU[bureau];
+    $pi.find(`p.grid-cell.${col}`).each((_, el) => {
+      const $el = $(el);
+      const cls = $el.attr("class") || "";
+      const m = cls.match(/row-start-(\d+)/);
+      if (!m) return;
+      const row = parseInt(m[1]!, 10);
+      const field = FIELD_BY_ROW.get(row);
+      if (!field) return;
+      const text = cellText($el);
+      if (!text || text === "--" || text === "—") return;
+      if (field === "previousAddresses") {
+        info.previousAddresses = info.previousAddresses ?? {};
+        info.previousAddresses[bureau] = text.split("\n").reduce<string[]>((acc, line, i, arr) => {
+          // group consecutive 2-line entries into single "street, city state zip"
+          if (i % 2 === 0) acc.push([line, arr[i + 1] || ""].filter(Boolean).join(", "));
+          return acc;
+        }, []);
+        return;
+      }
+      if (field === "name") {
+        info.name = info.name ?? {};
+        info.name[bureau] = text.split("\n")[0]!.replace(/\s+/g, " ").trim();
+        return;
+      }
+      if (field === "birthYear") {
+        info.birthYear = info.birthYear ?? {};
+        info.birthYear[bureau] = text.split("\n")[0]!.trim();
+        return;
+      }
+      if (field === "currentAddress") {
+        info.currentAddress = info.currentAddress ?? {};
+        info.currentAddress[bureau] = text.split("\n").join(", ");
+        return;
+      }
+      if (field === "employer") {
+        info.employer = info.employer ?? {};
+        // Drop the "Date Updated:" trailing line if present
+        const firstLine = text.split("\n").find((l) => !/^date updated/i.test(l)) || text.split("\n")[0]!;
+        info.employer[bureau] = firstLine.trim();
+        return;
+      }
+    });
+  }
+
+  return info;
 }
 
 function parseScore($: cheerio.CheerioAPI, bureau: Bureau): number | null {

@@ -17,13 +17,8 @@ import { existsSync } from "node:fs";
 
 import {
   parseFSNAny,
-  parseIIQ,
-  extractIIQAccounts,
-  listIIQDisputes,
   parseIIQPdf,
   listIIQPdfDisputes,
-  type IIQAccount,
-  type IIQDispute,
 } from "@sweep/parsers";
 import { readFile } from "node:fs/promises";
 import { captureFSN, captureIIQ } from "@sweep/playwright-flows";
@@ -64,7 +59,7 @@ interface PullBody {
   username: string;
   password: string;
   last4?: string;
-  clientName: string;
+  clientName?: string;
   headed?: boolean;
 }
 
@@ -91,11 +86,11 @@ app.get("/api/reasons", (_req, res) => {
 app.post("/api/pull", async (req, res) => {
   const body = req.body as PullBody;
 
-  if (!body.platform || !body.username || !body.password || !body.clientName) {
+  if (!body.platform || !body.username || !body.password) {
     return res.status(400).json({
       ok: false,
       stage: "validate",
-      error: "platform, username, password, and clientName are required",
+      error: "platform, username, and password are required",
     });
   }
 
@@ -154,9 +149,11 @@ app.post("/api/pull", async (req, res) => {
         category: d.category,
         detail: d.detail,
       }));
+      const iiqFullName =
+        iiqReport.personalInfo.fullName || (body.clientName ?? "").trim();
       return res.json({
         ok: true,
-        clientSlug: slug(body.clientName),
+        clientSlug: slug(iiqFullName),
         capturedReportPath: cap.pdfPath, // so /api/generate can drop a copy in the client folder
         report: {
           platform: "iiq",
@@ -172,11 +169,7 @@ app.post("/api/pull", async (req, res) => {
         disputables,
         personalInfoCandidates: [], // parser doesn't surface PI dispute candidates yet — UI lets them add manually
         prefilledClient: {
-          // Use the parser's extracted name if it's more complete than what
-          // the user typed in the form (e.g., includes middle initial).
-          fullName: iiqReport.personalInfo.fullName.length > body.clientName.length
-            ? iiqReport.personalInfo.fullName
-            : body.clientName,
+          fullName: iiqFullName,
           address: iiqReport.personalInfo.street,
           cityStateZip: iiqReport.personalInfo.cityStateZip,
           dob: iiqReport.personalInfo.dateOfBirth,
@@ -202,10 +195,12 @@ app.post("/api/pull", async (req, res) => {
     }
     const disputables = listDisputables(report);
     const personalInfoCandidates = listPersonalInfo(report);
-    const prefilledClient = prefillClient(report, body.clientName);
+    const prefilledClient = prefillClient(report, (body.clientName ?? "").trim());
+    // FSN reports don't surface SSN — fall back to login-form last4 if user supplied it.
+    if (!prefilledClient.ssnLast4 && body.last4) prefilledClient.ssnLast4 = body.last4;
     return res.json({
       ok: true,
-      clientSlug: slug(body.clientName),
+      clientSlug: slug(prefilledClient.fullName || body.clientName || ""),
       capturedReportPath: cap.pdfPath, // so /api/generate can drop a copy in the client folder
       report: {
         platform: report.platform,
@@ -354,18 +349,6 @@ function slug(name: string): string {
   );
 }
 
-function prefillClientFromIIQ(accounts: IIQAccount[], fallbackName: string): ClientInfo {
-  // v7 doesn't extract personal info from the Personal Information section yet.
-  // For now, just use the fallback name. Student edits in UI.
-  return {
-    fullName: fallbackName,
-    address: "",
-    cityStateZip: "",
-    dob: "",
-    ssnLast4: "",
-  };
-}
-
 function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): ClientInfo {
   const pi = report.personalInfo;
   const firstOf = (m?: Partial<Record<string, string>>): string =>
@@ -387,6 +370,8 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
       cityStateZip = addr.slice(lastComma + 1).trim();
     }
   }
+  // Format 9-digit ZIPs as 12345-6789 (FSN reports e.g. "FL 328215485")
+  cityStateZip = cityStateZip.replace(/\b(\d{5})(\d{4})\b/, "$1-$2");
   const birthYear = firstOf(pi.birthYear as Partial<Record<string, string>>);
   return {
     fullName: name0,
