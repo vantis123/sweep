@@ -39,22 +39,20 @@ interface FSNSite {
   loginUrl: string;
 }
 
-// Legacy site first — every real Skool client is on member.myfreescorenow.com.
-// The "new" app.myfreescorenow.com is the marketing/enrollment site that
-// always punts existing members to a "you don't have an active subscription"
-// dead-end. Trying it first wastes ~15-25s on every login.
+// New site first — MFSN clients are on app.myfreescorenow.com now; try it first
+// and fall back to the legacy member.* site only for older accounts.
 const FSN_SITES: FSNSite[] = [
-  { label: "legacy", loginUrl: "https://member.myfreescorenow.com/login" },
   { label: "new", loginUrl: "https://app.myfreescorenow.com/login" },
+  { label: "legacy", loginUrl: "https://member.myfreescorenow.com/login" },
 ];
 
 const REPORT_URLS = [
-  "https://member.myfreescorenow.com/member/credit-report/smart-3b/",
-  "https://member.myfreescorenow.com/member/credit-report/smart-3b",
   "https://app.myfreescorenow.com/credit-report",
   "https://app.myfreescorenow.com/credit_report",
   "https://app.myfreescorenow.com/report",
   "https://app.myfreescorenow.com/3b-report",
+  "https://member.myfreescorenow.com/member/credit-report/smart-3b/",
+  "https://member.myfreescorenow.com/member/credit-report/smart-3b",
   "https://member.myfreescorenow.com/credit-report",
   "https://member.myfreescorenow.com/3b-report",
   "https://member.myfreescorenow.com/Reports",
@@ -144,6 +142,22 @@ async function fsnLoginSite(
 
   const finalUrl = ctx.page.url();
   ctx.log(`  -> Post-login URL: ${finalUrl}`);
+
+  // MFSN forces a password reset when their security policy flags an account.
+  // We land on URLs like
+  //   https://member.myfreescorenow.com/password-recovery/provide-email.htm?warning=change-required
+  // Credentials were technically accepted, but we can't proceed until the user
+  // updates their password. Surface this as a specific error so downstream
+  // code can tag the client in Supabase as "password_change_required".
+  if (
+    /password-recovery|change-required|password-reset/i.test(finalUrl) ||
+    /change-password/i.test(finalUrl)
+  ) {
+    throw new Error(
+      "MFSN portal requires this client to update their password before we can pull. " +
+        "Tag them in Supabase and ask the client to reset on their end."
+    );
+  }
 
   if (
     /\/enroll\//i.test(finalUrl) ||
@@ -395,7 +409,19 @@ export async function fsnCaptureReport(
   if (switchedToClassic) {
     await snap(ctx, ctx.page, "fsn-credit-report");
     const html = await ctx.page.content();
-    return { text: html, source: "fsn-legacy-3b" };
+    // The new FSN site has no print button, so render the report to a real PDF
+    // directly via page.pdf() (headless CDP), same as the IIQ flow.
+    let pdfPath: string | undefined;
+    try {
+      pdfPath = `${ctx.sandboxDir}/fsn-credit-report-${Date.now()}.pdf`;
+      await ctx.page.emulateMedia({ media: "print" });
+      await ctx.page.pdf({ path: pdfPath, format: "Letter", printBackground: true, scale: 0.6, margin: { top: "0.3in", bottom: "0.3in", left: "0.3in", right: "0.3in" } });
+      ctx.log(`  -> PDF saved via page.pdf() → ${pdfPath}`);
+    } catch (e) {
+      ctx.log(`  -> page.pdf() failed (only works headless): ${(e as Error).message}`);
+      pdfPath = undefined;
+    }
+    return { text: html, source: "fsn-legacy-3b", pdfPath };
   }
 
   ctx.log("  -> Scrolling to trigger lazy content");

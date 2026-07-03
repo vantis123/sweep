@@ -1,0 +1,6 @@
+import { captureIIQ } from "@sweep/playwright-flows";
+const [username, password, last4] = process.argv.slice(2);
+try {
+  const r = await captureIIQ({ username, password, last4, headed: false });
+  console.log("FSNRESULT " + JSON.stringify({ ok: r.ok, pdfPath: r.pdfPath, source: r.source, reportUrl: r.reportUrl, error: r.error, textLength: r.text ? r.text.length : 0 }));
+} catch (e) { console.log("FSNRESULT " + JSON.stringify({ ok: false, error: (e as Error).message })); }
