@@ -16,6 +16,7 @@ Thumbs.db
 .sweep-data/
 .sweep-sandbox/
 .sweep/
+.bank-sandbox/
 client-letters/
 *.report.json
 
@@ -28,6 +29,9 @@ packages/parsers/fixtures/*.txt
 packages/parsers/fixtures/*.json
 packages/parsers/fixtures/*.pdf
 !packages/parsers/fixtures/.gitkeep
+# Allow committing tiny REDACTED sample fixtures (no real PII) so a fresh clone
+# can run parser coverage instead of skipping. Name them *.sample.txt.
+!packages/parsers/fixtures/*.sample.txt
 
 # Playwright artifacts
 playwright-report/
