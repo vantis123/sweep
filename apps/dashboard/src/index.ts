@@ -106,6 +106,20 @@ app.post("/api/pull", async (req, res) => {
       sandboxDir: SANDBOX_DIR,
     });
 
+    // Blocked (Cloudflare / datacenter-IP 403 / rate-limit) is distinct from an
+    // empty account — surface it so the operator routes to a residential proxy
+    // instead of assuming the client has no report.
+    if (cap.blocked) {
+      return res.status(200).json({
+        ok: false,
+        stage: "blocked",
+        error:
+          cap.error ??
+          "The portal blocked this pull (bot challenge / IP block). Retry from a residential/stealth proxy — this is not an empty account.",
+        warnings: cap.warnings,
+      });
+    }
+
     if (!cap.ok || cap.text.length === 0) {
       return res.status(200).json({
         ok: false,

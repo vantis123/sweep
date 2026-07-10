@@ -36,6 +36,10 @@ export interface CaptureOptions extends CaptureCredentials {
 
 export interface CaptureResult {
   ok: boolean;
+  /** True when the pull failed because the portal/bureau blocked us (Cloudflare
+   *  challenge / datacenter-IP 403 / rate-limit) — distinct from an empty
+   *  account. Callers should route these to a residential/stealth proxy. */
+  blocked?: boolean;
   platform: Platform;
   source: CaptureSource;
   /** Raw report text — what gets piped into @sweep/parsers. */

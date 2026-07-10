@@ -12,7 +12,7 @@
 
 import type { Page } from "playwright";
 import { readFile } from "node:fs/promises";
-import { sleep, scrollPass, findVisible, snap } from "./util.ts";
+import { sleep, scrollPass, findVisible, snap, gotoWithRetry, BlockedError, detectBlock } from "./util.ts";
 import type { CaptureSource, FlowContext } from "./types.ts";
 
 async function extractPdfText(path: string): Promise<string> {
@@ -73,6 +73,10 @@ export async function fsnLogin(
         return site;
       }
     } catch (err) {
+      // A block is our IP being rejected at the edge — the legacy site is
+      // behind the same WAF, so don't burn a second attempt masking it as a
+      // generic failure. Surface it distinctly.
+      if (err instanceof BlockedError) throw err;
       lastErr = err as Error;
       ctx.log(`  -> ${site.label} login threw: ${(err as Error).message}`);
     }
@@ -87,7 +91,7 @@ async function fsnLoginSite(
   site: FSNSite
 ): Promise<boolean> {
   ctx.log(`  -> Trying ${site.label}: ${site.loginUrl}`);
-  await ctx.page.goto(site.loginUrl, {
+  await gotoWithRetry(ctx, site.loginUrl, {
     waitUntil: "domcontentloaded",
     timeout: 30000,
   });
@@ -376,6 +380,12 @@ export async function fsnCaptureReport(
   if (!nav) {
     ctx.warnings.push("Could not navigate to a credit-report page; capturing dashboard");
   }
+
+  // A Cloudflare/WAF challenge can land after navigation with a 200. Detect it
+  // here so a blocked pull surfaces as "blocked" rather than falling through to
+  // a generic "not a 3-bureau report" parse failure.
+  const fsnBlock = await detectBlock(ctx.page, null);
+  if (fsnBlock) throw new BlockedError(fsnBlock);
 
   // Dismiss FSN's "Quick Tour" modal — same kind of blocker as IIQ's "No Thanks"
   // carousel. Without this, scroll/click events hit the overlay instead of the

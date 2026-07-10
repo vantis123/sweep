@@ -11,7 +11,7 @@
 import { chromium } from "playwright";
 import { fsnLogin, fsnCaptureReport } from "./fsn.ts";
 import { iiqLogin, iiqCaptureReport } from "./iiq.ts";
-import { defaultLogger, ensureSandbox } from "./util.ts";
+import { defaultLogger, ensureSandbox, hasReportSignal, detectBlockText, BlockedError } from "./util.ts";
 import type {
   CaptureOptions,
   CaptureResult,
@@ -39,7 +39,11 @@ export async function captureFSN(opts: CaptureOptions): Promise<CaptureResult> {
 }
 
 export async function captureIIQ(opts: CaptureOptions): Promise<CaptureResult> {
-  return runFlow("iiq", opts, async (ctx) => {
+  // IIQ capture renders the report via page.pdf(), which only works in headless
+  // Chromium. Force headless regardless of the caller's `headed` preference so
+  // dashboard pulls (which default headed:true) don't throw "PDF generation is
+  // only supported in headless mode".
+  return runFlow("iiq", { ...opts, headed: false }, async (ctx) => {
     await iiqLogin(ctx, opts.username, opts.password, opts.last4);
     return iiqCaptureReport(ctx);
   });
@@ -99,8 +103,15 @@ async function runFlow(
   try {
     const out = await fn(ctx);
     log(`Capture complete — ${out.text.length} chars`);
+    // Gate success on a positive 3-bureau signal, not raw text length — a
+    // Cloudflare/403/upsell page has text too. If the signal is missing, check
+    // whether it's a block page so the operator can tell "blocked" from "empty".
+    const signal = hasReportSignal(out.text);
+    const blockReason = signal ? null : detectBlockText(out.text);
+    if (blockReason) log(`Capture blocked: ${blockReason}`);
     return {
-      ok: out.text.length > 0,
+      ok: signal,
+      blocked: !!blockReason,
       platform,
       source: out.source,
       text: out.text,
@@ -108,12 +119,15 @@ async function runFlow(
       screenshots: ctx.screenshots,
       warnings: ctx.warnings,
       reportUrl: page.url(),
+      error: blockReason ?? undefined,
     };
   } catch (err) {
     const msg = (err as Error).message;
-    log(`Capture failed: ${msg}`);
+    const blocked = err instanceof BlockedError;
+    log(`Capture ${blocked ? "blocked" : "failed"}: ${msg}`);
     return {
       ok: false,
+      blocked,
       platform,
       source: platform === "iiq" ? "iiq-credit-report" : "fsn-new",
       text: "",

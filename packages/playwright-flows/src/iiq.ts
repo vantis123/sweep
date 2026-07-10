@@ -8,7 +8,7 @@
  *   4. Capture body innerText.
  */
 
-import { sleep, scrollPass, snap } from "./util.ts";
+import { sleep, scrollPass, snap, gotoWithRetry, detectBlock, BlockedError } from "./util.ts";
 import type { CaptureSource, FlowContext } from "./types.ts";
 
 export async function iiqLogin(
@@ -20,7 +20,7 @@ export async function iiqLogin(
   const page = ctx.page;
 
   ctx.log("  -> Navigating to member.identityiq.com");
-  await page.goto("https://member.identityiq.com/", {
+  await gotoWithRetry(ctx, "https://member.identityiq.com/", {
     waitUntil: "domcontentloaded",
     timeout: 30000,
   });
@@ -131,11 +131,20 @@ export async function iiqCaptureReport(
   // 1. Force-navigate to the canonical full-report URL. The dashboard's
   //    "View Latest Report" lands on a summary that hides most accounts.
   ctx.log("  -> [1/3] Navigating to CreditReport.aspx");
-  await page.goto("https://member.identityiq.com/CreditReport.aspx", {
-    waitUntil: "domcontentloaded",
-    timeout: 30000,
-  }).catch(() => {});
+  try {
+    await gotoWithRetry(ctx, "https://member.identityiq.com/CreditReport.aspx", {
+      waitUntil: "domcontentloaded",
+      timeout: 30000,
+    });
+  } catch (e) {
+    // Preserve the original tolerance for a soft nav failure (the content
+    // check below still runs), but never swallow a real IP block.
+    if (e instanceof BlockedError) throw e;
+  }
   await sleep(4000);
+
+  const iiqBlock = await detectBlock(page, null);
+  if (iiqBlock) throw new BlockedError(iiqBlock);
 
   // 2. Override window.print so the OS print dialog never appears when we
   //    click IIQ's own "Print this page" link (which calls PrintPage() →
@@ -164,13 +173,23 @@ export async function iiqCaptureReport(
   ctx.log("  -> [3/3] Rendering PDF via page.pdf()");
   const pdfPath = `${ctx.sandboxDir}/iiq-credit-report-${Date.now()}.pdf`;
   await page.emulateMedia({ media: "print" });
-  await page.pdf({
-    path: pdfPath,
-    format: "Letter",
-    printBackground: true,
-    scale: 0.6,
-    margin: { top: "0.3in", bottom: "0.3in", left: "0.3in", right: "0.3in" },
-  });
+  try {
+    await page.pdf({
+      path: pdfPath,
+      format: "Letter",
+      printBackground: true,
+      scale: 0.6,
+      margin: { top: "0.3in", bottom: "0.3in", left: "0.3in", right: "0.3in" },
+    });
+  } catch (e) {
+    // page.pdf() is headless-only. captureIIQ forces headless (see index.ts) so
+    // this should not fire, but if the browser was launched headed the report
+    // can't be rendered — fail with a clear, actionable message instead of the
+    // opaque "PDF generation is only supported in headless mode".
+    throw new Error(
+      `IIQ report capture requires headless Chromium to render the PDF (${(e as Error).message.split("\n")[0]}). Re-run the IIQ pull in headless mode.`
+    );
+  }
   ctx.log(`     PDF saved → ${pdfPath}`);
 
   // 5. Extract text for the dashboard (downstream code may key off it).
