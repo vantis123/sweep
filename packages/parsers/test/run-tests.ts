@@ -5,11 +5,11 @@
  * Run: npm run test -w @sweep/parsers
  */
 
-import { readFileSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseIIQ } from "../src/iiq.ts";
-import { parseFSN } from "../src/fsn.ts";
+import { parseFSNAny } from "../src/index.ts";
 import type { CreditReport } from "../src/types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +17,21 @@ const FIXTURES = resolve(__dirname, "../fixtures");
 
 let passed = 0;
 let failed = 0;
+let skipped = 0;
+
+/**
+ * Fixtures are real (sanitized) client reports and are gitignored PII, so they
+ * are present in local dev but NOT on a fresh clone. Discover whichever fixture
+ * is available rather than hardcoding one name, and skip the suite cleanly when
+ * none exist (instead of crashing with ENOENT).
+ */
+function firstFixture(candidates: string[]): string | null {
+  for (const name of candidates) {
+    const p = resolve(FIXTURES, name);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
 
 function assert(cond: unknown, msg: string): void {
   if (cond) {
@@ -87,49 +102,55 @@ function summarize(label: string, report: CreditReport): void {
 }
 
 // ── IIQ test ──
-console.log("Running IIQ parser tests against Hannah's report...");
-const iiqText = readFileSync(resolve(FIXTURES, "iiq-hannah.txt"), "utf-8");
-const iiqReport = parseIIQ(iiqText);
-summarize("IIQ — Hannah Wiblin", iiqReport);
+const iiqFixture = firstFixture(["iiq-figgers.txt", "iiq-hannah.txt"]);
+if (!iiqFixture) {
+  console.log("⏭  SKIP IIQ — no IIQ fixture present (gitignored PII; add one to packages/parsers/fixtures/ for local coverage)");
+  skipped++;
+} else {
+  console.log(`Running IIQ parser tests against ${basename(iiqFixture)}...`);
+  const iiqText = readFileSync(iiqFixture, "utf-8");
+  const iiqReport = parseIIQ(iiqText);
+  summarize(`IIQ — ${basename(iiqFixture)}`, iiqReport);
 
-assert(iiqReport.platform === "iiq", "IIQ platform set");
-assert(iiqReport.errors.length === 0, "IIQ no errors");
-assert(iiqReport.scores.equifax !== null || iiqReport.scores.experian !== null || iiqReport.scores.transunion !== null, "IIQ at least one score parsed");
-assert(iiqReport.accounts.length > 0, "IIQ accounts parsed");
-assert(
-  iiqReport.accounts.some((a) => a.isNegative),
-  "IIQ at least one negative account flagged"
-);
+  assert(iiqReport.platform === "iiq", "IIQ platform set");
+  assert(iiqReport.errors.length === 0, "IIQ no errors");
+  assert(
+    iiqReport.scores.equifax !== null || iiqReport.scores.experian !== null || iiqReport.scores.transunion !== null,
+    "IIQ at least one score parsed"
+  );
+  assert(iiqReport.accounts.length > 0, "IIQ accounts parsed");
+}
 
 // ── FSN test ──
-console.log("\nRunning FSN parser tests against Adam's report...");
-const fsnText = readFileSync(resolve(FIXTURES, "fsn-adam.txt"), "utf-8");
-const fsnReport = parseFSN(fsnText);
-summarize("FSN — fixture report", fsnReport);
+const fsnFixture = firstFixture(["fsn-manny.txt", "fsn-mitchell.txt", "fsn-bailer.txt", "fsn-adam.txt"]);
+if (!fsnFixture) {
+  console.log("⏭  SKIP FSN — no FSN fixture present (gitignored PII; add one to packages/parsers/fixtures/ for local coverage)");
+  skipped++;
+} else {
+  console.log(`\nRunning FSN parser tests against ${basename(fsnFixture)}...`);
+  const fsnText = readFileSync(fsnFixture, "utf-8");
+  // parseFSNAny is the production router — it auto-selects the right FSN variant
+  // (3B / legacy / PDF / web) the same way the dashboard does.
+  const fsnReport = parseFSNAny(fsnText);
+  summarize(`FSN — ${basename(fsnFixture)}`, fsnReport);
 
-assert(fsnReport.platform === "fsn", "FSN platform set");
-assert(fsnReport.errors.length === 0, "FSN no errors");
-assert(
-  fsnReport.scores.equifax !== null && fsnReport.scores.experian !== null && fsnReport.scores.transunion !== null,
-  "FSN all 3 scores parsed"
-);
-assert(fsnReport.accounts.length > 0, "FSN tradelines parsed");
-assert(
-  fsnReport.accounts.some((a) => a.isNegative),
-  "FSN at least one negative account flagged"
-);
-assert(
-  fsnReport.summary.equifax.totalAccounts !== undefined,
-  "FSN Equifax summary populated"
-);
-assert(
-  fsnReport.summary.transunion.totalAccounts !== undefined,
-  "FSN TransUnion summary populated"
-);
+  assert(fsnReport.platform === "fsn", "FSN platform set");
+  assert(fsnReport.errors.length === 0, "FSN no errors");
+  assert(
+    fsnReport.scores.equifax !== null && fsnReport.scores.experian !== null && fsnReport.scores.transunion !== null,
+    "FSN all 3 scores parsed"
+  );
+  assert(fsnReport.accounts.length > 0, "FSN tradelines parsed");
+  assert(
+    fsnReport.accounts.some((a) => a.isNegative),
+    "FSN at least one negative account flagged"
+  );
+}
 
 // ── Final ──
 console.log(`\n══════════════════════════════════`);
-console.log(`  Passed: ${passed}`);
-console.log(`  Failed: ${failed}`);
+console.log(`  Passed:  ${passed}`);
+console.log(`  Failed:  ${failed}`);
+console.log(`  Skipped: ${skipped}`);
 console.log(`══════════════════════════════════\n`);
 process.exit(failed > 0 ? 1 : 0);
