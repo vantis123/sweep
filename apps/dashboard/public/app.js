@@ -52,6 +52,18 @@
     last4Field.style.display = platformSel.value === 'iiq' ? 'flex' : 'none';
   });
 
+  const passwordInput = document.getElementById('passwordInput');
+  const passwordToggle = document.getElementById('passwordToggle');
+  if (passwordToggle && passwordInput) {
+    passwordToggle.addEventListener('click', () => {
+      const showing = passwordInput.type === 'text';
+      passwordInput.type = showing ? 'password' : 'text';
+      passwordToggle.textContent = showing ? 'Show' : 'Hide';
+      passwordToggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+      passwordToggle.setAttribute('title', showing ? 'Show password' : 'Hide password');
+    });
+  }
+
   async function loadReasons() {
     try {
       const r = await fetch('/api/reasons');

@@ -1,5 +1,6 @@
 import Handlebars from "handlebars";
 import { readFile } from "node:fs/promises";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
@@ -8,6 +9,34 @@ import type { BureauContact } from "./bureaus.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_PATH = resolve(__dirname, "..", "templates", "affidavit-of-truth.hbs");
+
+// Each client has their own signature (captured once, reused on all their letters).
+// Looks up assets/signatures/<client-slug>.png; falls back to signature.png so a
+// letter is never unsigned. Override the dir with SWEEP_SIGNATURE_DIR.
+const SIGNATURE_DIR =
+  process.env.SWEEP_SIGNATURE_DIR ??
+  "/Users/Krownz/kmk-report-engine/assets/signatures";
+
+function slugName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function loadSignatureDataUri(clientName?: string): string | undefined {
+  const candidates: string[] = [];
+  if (clientName) candidates.push(resolve(SIGNATURE_DIR, slugName(clientName) + ".png"));
+  if (process.env.SWEEP_SIGNATURE_PATH) candidates.push(process.env.SWEEP_SIGNATURE_PATH);
+  candidates.push(resolve(SIGNATURE_DIR, "signature.png"));
+  for (const p of candidates) {
+    try {
+      if (existsSync(p)) {
+        return "data:image/png;base64," + readFileSync(p).toString("base64");
+      }
+    } catch {
+      /* try next candidate */
+    }
+  }
+  return undefined;
+}
 
 let cachedTemplate: HandlebarsTemplateDelegate | null = null;
 
@@ -57,7 +86,7 @@ export async function renderAffidavitHtml(input: AffidavitInput): Promise<string
     input.sharedReason ??
     input.items.find((i) => i.reasonText)?.reasonText ??
     "";
-  return tpl({ ...input, sharedReason });
+  return tpl({ ...input, sharedReason, signatureDataUri: loadSignatureDataUri(input.client.fullName) });
 }
 
 export type { Bureau };

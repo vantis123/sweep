@@ -69,6 +69,15 @@
     margin-top: 36pt;
     border-bottom: 1px solid #000;
     width: 320pt;
+    height: 40pt;
+    position: relative;
+  }
+  .sig-img {
+    position: absolute;
+    left: 8pt;
+    bottom: 2pt;
+    max-height: 46pt;
+    max-width: 290pt;
   }
   .signature-name {
     margin-top: 4pt;
@@ -154,7 +163,7 @@
 </div>
 
 <div class="sign-off">Sincerely,</div>
-<div class="signature-line"></div>
+<div class="signature-line">{{#if signatureDataUri}}<img class="sig-img" src="{{signatureDataUri}}" />{{/if}}</div>
 <div class="signature-name">{{client.fullName}}</div>
 
 </body>

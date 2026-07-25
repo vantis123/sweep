@@ -1,0 +1,10 @@
+import { parseFSNAny } from "@sweep/parsers";
+import { readFileSync } from "fs";
+const html = readFileSync("/tmp/fsn-report.txt", "utf8");
+const r: any = parseFSNAny(html);
+console.log("TOPKEYS " + JSON.stringify(Object.keys(r)));
+console.log("SCORES " + JSON.stringify(r.scores || r.score || {}));
+const accts = r.accounts || r.tradelines || [];
+console.log("NACCOUNTS " + accts.length);
+console.log("ACCTKEYS " + JSON.stringify(accts[0] ? Object.keys(accts[0]) : []));
+console.log("SAMPLE " + JSON.stringify(accts.slice(0,1)));

@@ -41,7 +41,10 @@
 
         <label class="field">
           <span class="label">Password</span>
-          <input type="password" name="password" required autocomplete="off" />
+          <div class="pw-wrap">
+            <input type="password" name="password" id="passwordInput" required autocomplete="off" />
+            <button type="button" class="pw-toggle" id="passwordToggle" aria-label="Show password" title="Show password">Show</button>
+          </div>
         </label>
 
         <label class="field" id="last4Field" style="display:none;">

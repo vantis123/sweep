@@ -1,0 +1,11 @@
+import { parseFSNAny } from "@sweep/parsers";
+import { readFileSync } from "fs";
+const r: any = parseFSNAny(readFileSync(process.argv[2], "utf8"));
+console.log("reportDate:", r.reportDate, "| scores EQ/EX/TU:", r.scores?.equifax, r.scores?.experian, r.scores?.transunion);
+console.log("accounts:", (r.accounts||[]).length, "collections:", (r.collections||[]).length, "inquiries:", (r.inquiries||[]).length);
+const negs=(r.accounts||[]).filter((a:any)=>a.isNegative);
+console.log("=== NEGATIVE ACCOUNTS ("+negs.length+") ===");
+for (const a of negs) console.log("  •", a.creditor, "["+a.category+"]");
+for (const c of (r.collections||[])) console.log("  • [COLLECTION]", c.creditor||c.name);
+console.log("=== INQUIRIES ("+(r.inquiries||[]).length+", first 6) ===");
+for (const i of (r.inquiries||[]).slice(0,6)) console.log("  -", (i.creditor||i.subscriber||i.name), i.bureau, i.date);

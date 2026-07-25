@@ -60,6 +60,10 @@ function isCredentialError(msg: string): boolean {
   );
 }
 
+function isPasswordChangeRequired(msg: string): boolean {
+  return /password change required|requires this client to update|password.recovery|change.required/i.test(msg);
+}
+
 function loadBadCreds(): Set<string> {
   if (!existsSync(BAD_CREDS_FILE)) return new Set();
   return new Set(
@@ -75,6 +79,74 @@ async function markBadCreds(username: string, reason: string): Promise<void> {
     BAD_CREDS_FILE,
     `${username.toLowerCase()}\t${new Date().toISOString()}\t${reason.replace(/\s+/g, " ").slice(0, 120)}\n`,
   );
+}
+
+/** Format an ISO timestamp as US "MM/DD/YYYY HH:MM AM/PM" for human-readable logs.
+ *  Supabase still stores ISO in the timestamp columns — this is just for stdout. */
+function fmtE(iso: string): string {
+  const d = new Date(iso);
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  let hh = d.getHours();
+  const min = String(d.getMinutes()).padStart(2, "0");
+  const ampm = hh >= 12 ? "PM" : "AM";
+  hh = hh % 12 || 12;
+  return `${mm}/${dd}/${yyyy} ${String(hh).padStart(2, "0")}:${min} ${ampm}`;
+}
+
+type SupabaseFailureKind = "invalid_login" | "password_change_required" | "other";
+
+/** Patch a Supabase Client row with the outcome of a monitoring pull.
+ *  Uses ISO timestamps because the column type is timestamp; the human-readable
+ *  E-format ('MM/DD/YYYY HH:MM AM/PM') is what we print to stdout. */
+async function tagSupabaseClient(opts: {
+  username: string;
+  success: boolean;
+  failureKind?: SupabaseFailureKind;
+  currentFailureCount: number;
+}): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const body: Record<string, unknown> = {};
+  if (opts.success) {
+    body.monitoringLastValidatedAt = nowIso;
+    body.monitoringFailureCount = 0;
+    // Supabase enum only allows 'active' or 'recovery_pending'. Use 'active'
+    // for a healthy validated row.
+    body.monitoringRecoveryState = "active";
+  } else {
+    body.monitoringLastFailureAt = nowIso;
+    body.monitoringFailureCount = opts.currentFailureCount + 1;
+    // Supabase Client.monitoringRecoveryState has a CHECK constraint that only
+    // allows the existing enum values (we've seen 'recovery_pending'). The
+    // specific failure reason (invalid login vs password change required) is
+    // preserved in the local bad-creds.txt file. Tag everyone the same here so
+    // the row updates succeed.
+    body.monitoringRecoveryState = "recovery_pending";
+  }
+  const url = `${SUPABASE_URL}/rest/v1/Client?monitoringUsername=eq.${encodeURIComponent(opts.username)}`;
+  try {
+    const resp = await fetch(url, {
+      method: "PATCH",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!resp.ok) {
+      console.log(`       -> Supabase tag failed (HTTP ${resp.status})`);
+    } else {
+      const tag = opts.success
+        ? `validated ${fmtE(nowIso)}`
+        : `${opts.failureKind ?? "other"} @ ${fmtE(nowIso)} (failure #${opts.currentFailureCount + 1})`;
+      console.log(`       -> Supabase tagged: ${tag}`);
+    }
+  } catch (e) {
+    console.log(`       -> Supabase tag threw: ${(e as Error).message.split("\n")[0]}`);
+  }
 }
 
 const SUPABASE_URL = process.env.SUPABASE_URL!;
@@ -621,9 +693,28 @@ async function main() {
       client.monitoringPlatform === "identityiq"
         ? await pullIIQ(client)
         : await pullFSN(client);
-    if (!result.ok && result.error && isCredentialError(result.error)) {
-      await markBadCreds(client.monitoringUsername, result.error);
-      console.log(`    ⚠ marked ${client.monitoringUsername} as bad creds — will skip on future runs`);
+    // Tag Supabase + bad-creds skip-list based on outcome
+    if (result.ok) {
+      await tagSupabaseClient({
+        username: client.monitoringUsername,
+        success: true,
+        currentFailureCount: 0,
+      });
+    } else if (result.error) {
+      const isPwChange = isPasswordChangeRequired(result.error);
+      const isBadCred = isCredentialError(result.error);
+      if (isBadCred || isPwChange) {
+        await markBadCreds(client.monitoringUsername, result.error);
+        console.log(
+          `    ⚠ marked ${client.monitoringUsername} as ${isPwChange ? "password-change-required" : "bad creds"} — will skip on future runs`,
+        );
+      }
+      await tagSupabaseClient({
+        username: client.monitoringUsername,
+        success: false,
+        failureKind: isPwChange ? "password_change_required" : isBadCred ? "invalid_login" : "other",
+        currentFailureCount: 0,
+      });
     }
     const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
     if (result.ok) {

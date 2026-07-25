@@ -1,0 +1,11 @@
+import { extractIIQAccounts, listIIQDisputes } from "@sweep/parsers";
+import { readFileSync } from "fs";
+const html=readFileSync(process.argv[2],"utf8");
+const r:any=extractIIQAccounts(html);
+console.log("keys:", Object.keys(r));
+console.log("accounts:", (r.accounts||[]).length, "| scores:", JSON.stringify(r.scores||r.creditScores||{}));
+const negs=(r.accounts||[]).filter((a:any)=>a.isNegative||a.negative);
+console.log("negatives:", negs.length);
+for(const a of negs.slice(0,8)) console.log("  •", (a.creditor||a.name), "["+(a.category||a.status||a.negativeType||"?")+"]", "bureaus:", Object.keys(a.bureaus||{}).filter((b:any)=>(a.bureaus||{})[b]));
+const disputes = listIIQDisputes(r);
+console.log("listIIQDisputes ->", (disputes||[]).length, "items; sample:", JSON.stringify((disputes||[]).slice(0,3)));
