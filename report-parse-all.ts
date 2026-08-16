@@ -62,9 +62,118 @@ function iiqInquiries(html: string) {
   return out;
 }
 
+// ── IdentityIQ three-bureau tables ───────────────────────────────────────────────
+// Layout (verified against real archived reports, 2026-08-16):
+//     [ ''             , 'TransUnion', 'Experian', 'Equifax' ]   <- header NAMES the columns
+//     [ 'Credit Score:', '537'       , '551'     , '-'       ]
+//     [ 'Lender Rank:' , 'Unfavorable', ...                  ]
+// Column order is read from the header rather than assumed — reports do reorder the bureaus.
+// A '-' cell means that bureau is not reporting (security freeze, minor's file, or no record)
+// and must stay ABSENT, never become 0.
+function iiqBureauTable(html: string, marker: RegExp) {
+  const $ = cheerio.load(html);
+  const out: Record<string, Record<string, string>> = {};
+  // Select the table by a label it CONTAINS. The id="Summary" / id="CreditScore" anchors sit
+  // beside their tables rather than wrapping them, so an ancestor selector finds nothing —
+  // this is the same $("table") + text-test idiom iiqInquiries already uses below.
+  $("table").each((_, tbl) => {
+    if (!marker.test($(tbl).text())) return;
+    let cols: (string | null)[] | null = null;
+    $(tbl).find("tr").each((_, tr) => {
+      const cells = $(tr).find("td,th").map((_, td) => $(td).text().replace(/\s+/g, " ").trim()).get();
+      if (cells.length < 2) return;
+      const asB = cells.map((c) => (/^(transunion|experian|equifax)$/i.test(c) ? c.toLowerCase() : null));
+      if (asB.filter(Boolean).length >= 2) { cols = asB; return; }
+      if (!cols) return;
+      const label = cells[0].replace(/:\s*$/, "").trim().toLowerCase();
+      if (!label) return;
+      const row = out[label] || {};
+      for (let k = 1; k < cells.length && k < cols.length; k++) {
+        const b = cols[k];
+        if (b) row[b] = cells[k];
+      }
+      if (Object.keys(row).length) out[label] = row;
+    });
+  });
+  return out;
+}
+
+const NUMCELL = (v?: string) => {
+  if (!v) return null;
+  const m = v.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  if (!m) return null;
+  const n = parseFloat(m[0]);
+  return Number.isFinite(n) ? n : null;
+};
+
+// The IIQ branch below never extracted scores: every one of the 833 HTML credit reports in the
+// Drive archive indexed with scores {} while their accounts parsed fine (measured 2026-08-16).
+function iiqScores(html: string) {
+  const t = iiqBureauTable(html, /credit score/i);
+  const row = t["credit score"] || t["score"] || null;
+  if (!row) return {};
+  const out: any = {};
+  for (const b of ["transunion", "experian", "equifax"]) {
+    const n = NUMCELL(row[b]);
+    if (n !== null) out[b] = n;
+  }
+  return out;
+}
+
+// Summary block — totals, balances, delinquencies, inquiries-in-2-years, per bureau.
+function iiqSummary(html: string) {
+  const t = iiqBureauTable(html, /total accounts/i);
+  const out: any = { transunion: {}, experian: {}, equifax: {} };
+  for (const [label, row] of Object.entries(t)) {
+    const key = label.replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    for (const b of ["transunion", "experian", "equifax"]) {
+      if (row[b] !== undefined) out[b][key] = NUMCELL(row[b]);
+    }
+  }
+  return out;
+}
+
+// Public records. "None Reported" is a real answer and is recorded as such — distinct from
+// "we never looked", which is what an empty list alone would imply.
+function iiqPublicRecords(html: string) {
+  const $ = cheerio.load(html);
+  const sec = $("#PublicInformation");
+  if (!sec.length) return { parsed: false, none_reported: false, items: [] };
+  const cut = sec.text().replace(/\s+/g, " ").split(/Creditor Contacts/i)[0];
+  if (/none reported/i.test(cut)) return { parsed: true, none_reported: true, items: [] };
+  const items: any[] = [];
+  sec.find("table").each((_, tbl) => {
+    $(tbl).find("tr").each((_, tr) => {
+      const c = $(tr).find("td").map((_, td) => $(td).text().replace(/\s+/g, " ").trim()).get();
+      if (c.length >= 2 && c[0] && !/type|status|date filed/i.test(c[0])) items.push(c);
+    });
+  });
+  return { parsed: true, none_reported: false, items };
+}
+
+// Report header: reference number, report date, and the security-freeze / fraud-alert notices.
+// A frozen or alerted file is WHY a bureau column reads '-'; without capturing this, a freeze
+// is indistinguishable from a parse failure.
+function iiqReportMeta(html: string) {
+  const $ = cheerio.load(html);
+  const body = $("body").text().replace(/\s+/g, " ");
+  const head = $("#reportTop").text().replace(/\s+/g, " ").trim();
+  const top = head || body;
+  const ref = top.match(/Reference\s*#:\s*([A-Z0-9]+)/i);
+  const date = top.match(/Report Date:\s*([0-9]{1,2}\/[0-9]{1,2}\/[0-9]{4})/i);
+  return {
+    reference_no: ref ? ref[1] : null,
+    report_date: date ? date[1] : null,
+    // these notices sit outside #reportTop in some layouts — scan the whole document
+    security_freeze: /SECURITY FREEZE/i.test(body),
+    fraud_alert: /FRAUD ALERT/i.test(body),
+  };
+}
+
 try {
   const raw = readFileSync(process.argv[2], "utf8");
   let platform: string, fmt: string, accounts: any[] = [], inquiries: any[] = [], scores: any = {};
+  let summary: any = null, publicRecords: any = null, reportMeta: any = null;
   const personal: any[] = [];
 
   if (isIIQ(raw)) {
@@ -87,6 +196,10 @@ try {
       });
     }
     inquiries = iiqInquiries(raw);
+    scores = iiqScores(raw);
+    summary = iiqSummary(raw);
+    publicRecords = iiqPublicRecords(raw);
+    reportMeta = iiqReportMeta(raw);
   } else {
     platform = "myfreescorenow"; fmt = "html-fsn";
     const r: any = parseFSNAny(normalizeCreditorTags(raw));
@@ -129,7 +242,8 @@ try {
     personalOut.push({ kind: p.kind, value: v });
   }
   console.log("KMKJSON " + JSON.stringify({ ok: true, platform, fmt, scores, accounts,
-    inquiries, personal_info: personalOut }));
+    inquiries, personal_info: personalOut,
+    summary, public_records: publicRecords, report_meta: reportMeta }));
 } catch (e: any) {
   console.log("KMKJSON " + JSON.stringify({ ok: false, error: String(e).slice(0, 200) }));
 }
