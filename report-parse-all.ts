@@ -115,7 +115,13 @@ function iiqScores(html: string) {
   const out: any = {};
   for (const b of ["transunion", "experian", "equifax"]) {
     const n = NUMCELL(row[b]);
-    if (n !== null) out[b] = n;
+    // A credit score is 300-850. Anything outside that is NOT a score and must be omitted, never
+    // stored. Verified 2026-08-17: 15 reports across 5 clients printed Equifax as literal "0"
+    // while Experian and TransUnion were valid — Equifax simply was not reporting for them
+    // (frozen file or no record), and the report prints 0 rather than "-". Storing 0 would have
+    // told those clients their Equifax score was zero, and dragged every average down.
+    // NULL means "no score on this report"; 0 would mean "a score of zero was measured".
+    if (n !== null && n >= 300 && n <= 850) out[b] = n;
   }
   return out;
 }
