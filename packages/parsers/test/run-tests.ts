@@ -13,7 +13,7 @@ import { parseFSN } from "../src/fsn.ts";
 import type { CreditReport } from "../src/types.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FIXTURES = resolve(__dirname, "../fixtures");
+const FIXTURES = resolve(__dirname, "fixtures");
 
 let passed = 0;
 let failed = 0;

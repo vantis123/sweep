@@ -1,0 +1,70 @@
+Three Bureau Credit Report
+Reference #:
+SYN-IIQ-20260523
+Report Date:
+05/23/2026
+Credit Score:542538551
+Summary
+Total Accounts:888
+Open Accounts:555
+Closed Accounts:333
+Delinquent:111
+Derogatory:111
+Collection:111
+Inquiries(2 years):453
+Account History
+PORTFOLIO RECOVERY ASSOC (Original Creditor: AT&T WIRELESS)
+TransUnionExperianEquifax
+Account #:PR-44182PR-44182PR-44182
+Account Type:CollectionCollectionCollection
+Account Status:OpenOpenOpen
+Payment Status:In CollectionIn CollectionIn Collection
+Date Opened:08/12/202408/12/202408/12/2024
+Balance:$1,247$1,247$1,247
+High Credit:$1,247$1,247$1,247
+Past Due:$1,247$1,247$1,247
+CAPITAL ONE BANK USA
+TransUnionExperianEquifax
+Account #:--517805XX517805XX
+Account Type:--Charge OffCharge Off
+Account Status:--ClosedClosed
+Payment Status:--Charge OffCharge Off
+Date Opened:--03/04/202203/04/2022
+Balance:--$2,840$2,840
+High Credit:--$3,000$3,000
+Credit Limit:--$3,000$3,000
+Past Due:--$2,840$2,840
+CHASE CARD SERVICES
+TransUnionExperianEquifax
+Account #:414709XX414709XX414709XX
+Account Type:RevolvingRevolvingRevolving
+Account Status:OpenOpenOpen
+Payment Status:CurrentCurrentCurrent
+Date Opened:06/15/202006/15/202006/15/2020
+Balance:$410$410$410
+High Credit:$4,500$4,500$4,500
+Credit Limit:$4,500$4,500$4,500
+Past Due:$0$0$0
+MIDLAND CREDIT MGMT (Original Creditor: SYNCHRONY BANK)
+TransUnionExperianEquifax
+Account #:MCM-9921--MCM-9921
+Account Type:Collection--Collection
+Account Status:Open--Open
+Payment Status:In Collection--In Collection
+Date Opened:01/22/2025--01/22/2025
+Balance:$612--$612
+High Credit:$612--$612
+Past Due:$612--$612
+Inquiries
+ONEMAIN FINANCIAL
+05/15/2025
+Experian
+LENDINGTREE
+04/21/2025
+Experian
+BEST EGG
+03/15/2025
+Equifax
+Public Records
+Personal Information
+Name:J PUBLICJOHN Q PUBLICJOHN PUBLIC
