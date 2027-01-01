@@ -59,7 +59,8 @@ const pi = report.personalInfo;
 assert(pi.name?.transunion === "SAMPLE CLIENT", `PI name TU = SAMPLE CLIENT (got ${pi.name?.transunion})`);
 assert(pi.name?.experian === "SAMPLE CLIENT", `PI name EX = SAMPLE CLIENT (got ${pi.name?.experian})`);
 assert(pi.birthYear?.transunion === "01/15/1990", `PI DOB TU = 01/15/1990 (got ${pi.birthYear?.transunion})`);
-assert(pi.currentAddress?.transunion?.includes("123 MAIN ST"), `PI address TU includes 123 MAIN ST (got ${pi.currentAddress?.transunion})`);
+assert(pi.currentAddress?.transunion === "123 MAIN ST, DALLAS TX 75201", `PI address TU = 123 MAIN ST, DALLAS TX 75201 (got ${pi.currentAddress?.transunion})`);
+assert(pi.currentAddress?.equifax === "456 OAK AVE, PLANO TX 75024", `PI address EQ = 456 OAK AVE, PLANO TX 75024 (got ${pi.currentAddress?.equifax})`);
 assert(pi.employer?.transunion === "ACME CORP", `PI employer TU = ACME CORP (got ${pi.employer?.transunion})`);
 
 // ── Accounts ──

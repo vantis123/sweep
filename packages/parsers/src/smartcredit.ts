@@ -212,18 +212,12 @@ const ACCOUNT_DETAIL_LABELS = new Set([
   "Condition",
 ]);
 
-/**
- * SmartCredit /reports/3b puts personal info in a 3-column block:
- *   Personal Information
- *   TransUnion®  Experian®  Equifax®
- *   Name
- *   JOHN DOE     JOHN DOE   JOHN DOE
- *   Date of Birth
- *   01/15/1990   01/15/1990 01/15/1990
- *   Address
- *   123 MAIN ST  123 MAIN ST 123 MAIN ST
- *   ANYTOWN, ST 12345  ...
- */
+const PI_LABELS = new Set([
+  "name", "date of birth", "current address", "address",
+  "ssn", "social security number", "employer", "phone",
+  "personal information",
+]);
+
 function parsePersonalInfo(lines: string[], report: CreditReport): void {
   const trimmed = lines.map(l => l.trim());
   let start = -1;
@@ -235,51 +229,67 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
   }
   if (start < 0) return;
 
-  const end = Math.min(start + 40, trimmed.length);
+  const end = Math.min(start + 60, trimmed.length);
   const info: PersonalInfo = {};
 
-  function readTriple(idx: number): Partial<Record<Bureau, string>> | null {
-    if (idx >= end) return null;
-    const raw = trimmed[idx]!;
-    if (!raw || /^(Name|Date of Birth|Address|SSN|Employer|Phone)/i.test(raw)) return null;
-    const parts = raw.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
-    if (parts.length === 0) return null;
+  type PIField = "name" | "birthYear" | "currentAddress" | "employer" | "phone";
+
+  const fieldMap: [RegExp, PIField][] = [
+    [/^Name$/i, "name"],
+    [/^Date of Birth$/i, "birthYear"],
+    [/^(Current\s+)?Address$/i, "currentAddress"],
+    [/^Employer$/i, "employer"],
+    [/^Phone$/i, "phone"],
+  ];
+
+  function isPILabel(line: string): boolean {
+    return PI_LABELS.has(line.toLowerCase()) || /^(Current\s+)?Address$/i.test(line);
+  }
+
+  function readValues(idx: number): string[] {
+    const values: string[] = [];
+    for (let k = idx; k < end && values.length < 3; k++) {
+      const val = trimmed[k]!;
+      if (!val) continue;
+      if (isPILabel(val)) break;
+      if (isBureauHeader(val)) break;
+      if (/^Account History$/i.test(val)) break;
+      values.push(val);
+    }
+    return values;
+  }
+
+  function toPerBureau(values: string[]): Partial<Record<Bureau, string>> | null {
+    if (values.length === 0) return null;
     const result: Partial<Record<Bureau, string>> = {};
-    if (parts[0]) result.transunion = parts[0];
-    if (parts[1]) result.experian = parts[1];
-    else if (parts[0]) result.experian = parts[0];
-    if (parts[2]) result.equifax = parts[2];
-    else if (parts[0]) result.equifax = parts[0];
+    if (values.length >= 3) {
+      result[BUREAU_ORDER[0]!] = values[0]!;
+      result[BUREAU_ORDER[1]!] = values[1]!;
+      result[BUREAU_ORDER[2]!] = values[2]!;
+    } else if (values.length === 1) {
+      const parts = values[0]!.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+      if (parts.length >= 3) {
+        result[BUREAU_ORDER[0]!] = parts[0]!;
+        result[BUREAU_ORDER[1]!] = parts[1]!;
+        result[BUREAU_ORDER[2]!] = parts[2]!;
+      } else {
+        for (const b of BUREAU_ORDER) result[b] = values[0]!;
+      }
+    }
     return result;
   }
 
   for (let i = start; i < end; i++) {
     const line = trimmed[i]!;
     if (/^Account History$/i.test(line)) break;
+    if (isBureauHeader(line)) continue;
 
-    if (/^Name$/i.test(line)) {
-      const val = readTriple(i + 1);
-      if (val) info.name = val;
-    } else if (/^Date of Birth$/i.test(line)) {
-      const val = readTriple(i + 1);
-      if (val) info.birthYear = val;
-    } else if (/^(Current\s+)?Address$/i.test(line)) {
-      const val = readTriple(i + 1);
-      if (val) {
-        if (!info.currentAddress) info.currentAddress = val;
-        const addr2 = readTriple(i + 2);
-        if (addr2) {
-          for (const b of BUREAU_ORDER) {
-            if (val[b] && addr2[b]) val[b] = `${val[b]}, ${addr2[b]}`;
-          }
-        }
-      }
-    } else if (/^Employer$/i.test(line)) {
-      const val = readTriple(i + 1);
-      if (val) info.employer = val;
-    } else if (/^Phone$/i.test(line)) {
-      const val = readTriple(i + 1);
-      if (val) info.phone = val;
+    for (const [re, field] of fieldMap) {
+      if (!re.test(line)) continue;
+      const values = readValues(i + 1);
+      const mapped = toPerBureau(values);
+      if (mapped) info[field] = mapped;
+      break;
     }
   }
 
