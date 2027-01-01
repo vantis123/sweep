@@ -46,6 +46,26 @@ const BREACH_IMAGE_PATH = resolve(TEMPLATES_DIR, "breach-screenshot.png");
 const LETTERS_DIR = resolve(REPO_ROOT, "letters");
 const SANDBOX_DIR = resolve(homedir(), ".sweep", "sandbox");
 
+const MONTH_MAP: Record<string, string> = {
+  January: "01", February: "02", March: "03", April: "04", May: "05",
+  June: "06", July: "07", August: "08", September: "09", October: "10",
+  November: "11", December: "12", Jan: "01", Feb: "02", Mar: "03",
+  Apr: "04", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10",
+  Nov: "11", Dec: "12",
+};
+
+function formatDOB(raw: string): string {
+  if (!raw || /^-+$/.test(raw)) return "";
+  const full = raw.match(/^([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s*(\d{4})$/);
+  if (full) {
+    const mm = MONTH_MAP[full[1]!] ?? "01";
+    return `${mm}/${full[2]!.padStart(2, "0")}/${full[3]!}`;
+  }
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw)) return raw;
+  if (/^\d{4}$/.test(raw)) return raw;
+  return raw;
+}
+
 function step(num: number, label: string) {
   console.log(`\n  ── ${num.toString().padStart(2, "0")}  ${label}`);
 }
@@ -235,7 +255,7 @@ async function main() {
     fullName: firstName,
     address,
     cityStateZip,
-    dob: birthYear ? `01/01/${birthYear}` : "",
+    dob: formatDOB(birthYear),
     ssnLast4,
   };
   console.log(`     client info auto-derived from report:`);
@@ -252,6 +272,11 @@ async function main() {
     personalInfoSelections: piSelections,
   });
   console.log(`     letters built: ${perBureau.length}  ·  bureaus:`, perBureau.map((p) => p.bureau).join(", "));
+
+  for (const { bureau, input } of perBureau) {
+    const bureauName = piName?.[bureau] ?? firstName;
+    input.client = { ...input.client, fullName: bureauName };
+  }
 
   step(6, "Render PDFs");
   await mkdir(outDir, { recursive: true });

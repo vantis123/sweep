@@ -630,6 +630,17 @@ function splitPIValues(rest: string, field: PIField): string[] {
     const m = rest.match(/(?:[A-Z][a-z]{2,8}\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}|N\/A|-+)/gi);
     if (m && m.length >= 3) return m.map(s => s.trim());
   }
+  if (field === "name") {
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length >= 6) {
+      const third = Math.ceil(words.length / 3);
+      return [
+        words.slice(0, third).join(" "),
+        words.slice(third, third * 2).join(" "),
+        words.slice(third * 2).join(" "),
+      ];
+    }
+  }
 
   return [rest];
 }

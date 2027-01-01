@@ -248,9 +248,9 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
     return PI_LABELS.has(line.toLowerCase()) || /^(Current\s+)?Address$/i.test(line);
   }
 
-  function readValues(idx: number): string[] {
+  function readValues(idx: number, max = 3): string[] {
     const values: string[] = [];
-    for (let k = idx; k < end && values.length < 3; k++) {
+    for (let k = idx; k < end && values.length < max; k++) {
       const val = trimmed[k]!;
       if (!val) continue;
       if (isPILabel(val)) break;
@@ -288,9 +288,31 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
 
     for (const [re, field] of fieldMap) {
       if (!re.test(line)) continue;
-      const values = readValues(i + 1);
-      const mapped = toPerBureau(values);
-      if (mapped) info[field] = mapped;
+      if (field === "currentAddress") {
+        const values = readValues(i + 1, 6);
+        const hasZip = (s: string) => /\d{5}/.test(s);
+        if (values.length >= 6 && hasZip(values[1]!) && hasZip(values[3]!)) {
+          const result: Partial<Record<Bureau, string>> = {};
+          result[BUREAU_ORDER[0]!] = values[0]! + ", " + values[1]!;
+          result[BUREAU_ORDER[1]!] = values[2]! + ", " + values[3]!;
+          result[BUREAU_ORDER[2]!] = values[4]! + ", " + values[5]!;
+          info.currentAddress = result;
+        } else if (values.length >= 4 && hasZip(values[1]!)) {
+          const result: Partial<Record<Bureau, string>> = {};
+          result[BUREAU_ORDER[0]!] = values[0]! + ", " + values[1]!;
+          result[BUREAU_ORDER[1]!] = values.length >= 4 ? values[2]! + ", " + values[3]! : values[2]!;
+          if (values.length >= 6) result[BUREAU_ORDER[2]!] = values[4]! + ", " + values[5]!;
+          else if (values.length >= 5) result[BUREAU_ORDER[2]!] = values[4]!;
+          info.currentAddress = result;
+        } else {
+          const mapped = toPerBureau(values);
+          if (mapped) info.currentAddress = mapped;
+        }
+      } else {
+        const values = readValues(i + 1);
+        const mapped = toPerBureau(values);
+        if (mapped) info[field] = mapped;
+      }
       break;
     }
   }
