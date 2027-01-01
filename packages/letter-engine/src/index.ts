@@ -9,8 +9,8 @@
  *   4. renderAffidavitHtml(input) → HTML the pdf-renderer turns into a PDF page
  */
 
-import type { Bureau, CreditReport } from "@sweep/parsers";
-import { normalizeForCompare } from "@sweep/parsers";
+import type { Bureau, CreditReport, Platform } from "@sweep/parsers";
+import { normalizeForCompare, normalizeReportName } from "@sweep/parsers";
 import { BUREAU_CONTACTS, BUREAU_ORDER } from "./bureaus.ts";
 import { reasonById } from "./reasons.ts";
 import type { AffidavitInput, AffidavitItem, AffidavitPersonalInfoItem } from "./render-affidavit.ts";
@@ -60,7 +60,7 @@ function resolveReason(reasonId: string, customText?: string): string {
   return r ? r.text : "This item is inaccurate and must be reinvestigated under FCRA §611.";
 }
 
-function piMatchesHeader(piValue: string, client: ClientInfo): boolean {
+function piMatchesHeader(piValue: string, client: ClientInfo, platform: Platform): boolean {
   const norm = normalizeForCompare(piValue);
   if (!norm) return false;
   const headerParts = [client.fullName, client.address, client.cityStateZip]
@@ -72,6 +72,9 @@ function piMatchesHeader(piValue: string, client: ClientInfo): boolean {
   }
   const combined = normalizeForCompare(client.address + " " + client.cityStateZip);
   if (combined && (norm === combined || combined.includes(norm) || norm.includes(combined))) return true;
+  const normName = normalizeForCompare(normalizeReportName(piValue, platform));
+  const headerName = normalizeForCompare(client.fullName);
+  if (normName && headerName && (normName === headerName || headerName.includes(normName) || normName.includes(headerName))) return true;
   return false;
 }
 
@@ -98,7 +101,7 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
 
     const personalInfoItems: AffidavitPersonalInfoItem[] = input.personalInfoSelections
       .filter((s) => s.bureau === bureau)
-      .filter((s) => !piMatchesHeader(s.value, input.client))
+      .filter((s) => !piMatchesHeader(s.value, input.client, input.report.platform))
       .map((s) => ({
         fieldLabel: s.fieldLabel,
         value: s.value,

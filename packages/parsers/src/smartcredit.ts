@@ -510,7 +510,7 @@ function dedupeAccounts(report: CreditReport): void {
     const keys: string[] = [];
     for (const bureau of BUREAU_ORDER) {
       const d = acct.bureaus[bureau];
-      if (d) keys.push(`${bureau}:${acct.creditor}:${d.accountNumber ?? ""}:${d.dateOpened ?? ""}`);
+      if (d) keys.push(`${bureau}:${acct.creditor}:${d.accountNumber ?? ""}:${d.dateOpened ?? ""}:${d.balance ?? ""}:${d.accountStatus ?? ""}`);
     }
     const key = keys.sort().join("|");
     if (seen.has(key)) return false;
