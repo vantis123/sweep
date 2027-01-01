@@ -58,7 +58,7 @@ Everything is local. Nothing phones home.
 
 ## Sister product
 
-Sweep sits next to **Bank** (Phillip's funding intelligence tool). Same
+Sweep sits next to **Bank** (the funding intelligence tool). Same
 monorepo style, same auth + capture stack, different output. If Bank is
 running on `localhost:7878`, Sweep runs on `localhost:7879` so you can use
 both at once without conflict.

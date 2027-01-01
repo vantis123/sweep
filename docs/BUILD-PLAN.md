@@ -6,7 +6,7 @@ funding intel PDF.
 
 ## Phase 0 — Scaffold ✅
 
-- [x] npm workspaces monorepo at `/Users/Krownz/sweep/`
+- [x] npm workspaces monorepo
 - [x] Apps: `dashboard`, `mcp-server`
 - [x] Packages: `parsers`, `playwright-flows`, `letter-engine`, `pdf-renderer`
 - [x] Root README + CLAUDE.md + .gitignore + INSTALL.md

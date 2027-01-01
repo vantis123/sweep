@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { parseFSNAny } from "@sweep/parsers";
 import { PDFParse } from "pdf-parse";
 
-const pdfPath = process.argv[2] || "/Users/Krownz/.bank/sandbox/fsn-print-download-1778283605996.pdf";
+const pdfPath = process.argv[2] || "./test-fixtures/sample-fsn-report.pdf";
 const buf = await readFile(pdfPath);
 const parser = new PDFParse({ data: new Uint8Array(buf) });
 const result = await parser.getText();
