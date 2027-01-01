@@ -1,8 +1,10 @@
 /**
  * @sweep/playwright-flows
  *
- *   captureFSN({ username, password })  →  Promise<CaptureResult>
- *   captureIIQ({ username, password, last4 })  →  Promise<CaptureResult>
+ *   captureFSN({ username, password })          →  Promise<CaptureResult>
+ *   captureIIQ({ username, password, last4 })   →  Promise<CaptureResult>
+ *   captureSmartCredit({ username, password })   →  Promise<CaptureResult>
+ *   captureFreezeCard({ username, password })    →  Promise<CaptureResult>
  *
  * Headed by default — Skool users see the bot work, builds trust.
  * Returns text suitable for piping into @sweep/parsers.
@@ -11,7 +13,13 @@
 import { chromium } from "playwright";
 import { fsnLogin, fsnCaptureReport } from "./fsn.ts";
 import { iiqLogin, iiqCaptureReport } from "./iiq.ts";
-import { defaultLogger, ensureSandbox } from "./util.ts";
+import { smartcreditLogin, smartcreditCaptureReport } from "./smartcredit.ts";
+import { freezecardLogin, freezecardCaptureReport } from "./freezecard.ts";
+import {
+  readFreezeStatus,
+  type FreezeCardResult,
+} from "./freeze-manage.ts";
+import { defaultLogger, ensureSandbox, hasReportSignal, detectBlockText, BlockedError } from "./util.ts";
 import type {
   CaptureOptions,
   CaptureResult,
@@ -26,10 +34,18 @@ export type {
   Platform,
 } from "./types.ts";
 
+export type {
+  FreezeCardResult,
+  BureauFreezeState,
+  FreezeStatus,
+} from "./freeze-manage.ts";
+
 // Re-export the inner login/capture functions so test harnesses (like the
-// stepper) can drive only part of the flow without duplicating Bank's code.
+// stepper) can drive only part of the flow without duplicating Sweep's code.
 export { iiqLogin, iiqCaptureReport } from "./iiq.ts";
 export { fsnLogin, fsnCaptureReport } from "./fsn.ts";
+export { smartcreditLogin, smartcreditCaptureReport } from "./smartcredit.ts";
+export { freezecardLogin, freezecardCaptureReport } from "./freezecard.ts";
 
 export async function captureFSN(opts: CaptureOptions): Promise<CaptureResult> {
   return runFlow("fsn", opts, async (ctx) => {
@@ -39,16 +55,62 @@ export async function captureFSN(opts: CaptureOptions): Promise<CaptureResult> {
 }
 
 export async function captureIIQ(opts: CaptureOptions): Promise<CaptureResult> {
-  return runFlow("iiq", opts, async (ctx) => {
+  return runFlow("iiq", { ...opts, headed: false }, async (ctx) => {
     await iiqLogin(ctx, opts.username, opts.password, opts.last4);
     return iiqCaptureReport(ctx);
   });
 }
 
+export async function captureSmartCredit(opts: CaptureOptions): Promise<CaptureResult> {
+  return runFlow("smartcredit", opts, async (ctx) => {
+    await smartcreditLogin(ctx, opts.username, opts.password);
+    return smartcreditCaptureReport(ctx);
+  });
+}
+
+export async function captureFreezeCard(opts: CaptureOptions): Promise<CaptureResult> {
+  return runFlow("freezecard", opts, async (ctx) => {
+    await freezecardLogin(ctx, opts.username, opts.password);
+    return freezecardCaptureReport(ctx);
+  });
+}
+
+export async function freezeCardStatus(
+  opts: CaptureOptions
+): Promise<FreezeCardResult> {
+  const log = opts.onLog ?? defaultLogger;
+  const sandboxDir = await ensureSandbox(opts.sandboxDir);
+  const headed = opts.headed ?? true;
+
+  log(`FreezeCard status — SmartCredit — ${opts.username}`);
+  const browser = await chromium.launch({ headless: !headed });
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 900 },
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+  });
+  const page = await context.newPage();
+  const ctx: FlowContext = { page, context, sandboxDir, log, warnings: [], screenshots: [] };
+
+  try {
+    await smartcreditLogin(ctx, opts.username, opts.password);
+    return await readFreezeStatus(ctx);
+  } catch (err) {
+    return {
+      ok: false,
+      states: [],
+      warnings: ctx.warnings,
+      error: (err as Error).message,
+    };
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 // ── plumbing ─────────────────────────────────────────────────────
 
 async function runFlow(
-  platform: "fsn" | "iiq",
+  platform: "fsn" | "iiq" | "smartcredit" | "freezecard",
   opts: CaptureOptions,
   fn: (ctx: FlowContext) => Promise<{ text: string; source: CaptureResult["source"]; pdfPath?: string }>
 ): Promise<CaptureResult> {
@@ -56,15 +118,9 @@ async function runFlow(
   const sandboxDir = await ensureSandbox(opts.sandboxDir);
   const headed = opts.headed ?? true;
 
-  log(`Bank capture — ${platform.toUpperCase()} — ${opts.username}`);
+  log(`Sweep capture — ${platform.toUpperCase()} — ${opts.username}`);
   log(`Headed: ${headed} · sandbox: ${sandboxDir}`);
 
-  // Anti-bot-detection setup. IIQ and the new FSN tabbed UI both fingerprint
-  // for Playwright/headless via navigator.webdriver, missing plugins, etc.
-  // Without these flags + initScript, IIQ returns blank pages and FSN renders
-  // a collapsed layout that's missing the d-grid CSS classes parseFSN3B keys
-  // off of. Same setup as apps/dashboard/test/validate-live-pulls.ts which is
-  // the parser's known-good test harness.
   const browser = await chromium.launch({
     headless: !headed,
     args: [
@@ -99,8 +155,12 @@ async function runFlow(
   try {
     const out = await fn(ctx);
     log(`Capture complete — ${out.text.length} chars`);
+    const signal = hasReportSignal(out.text);
+    const blockReason = signal ? null : detectBlockText(out.text);
+    if (blockReason) log(`Capture blocked: ${blockReason}`);
     return {
-      ok: out.text.length > 0,
+      ok: signal,
+      blocked: !!blockReason,
       platform,
       source: out.source,
       text: out.text,
@@ -108,14 +168,17 @@ async function runFlow(
       screenshots: ctx.screenshots,
       warnings: ctx.warnings,
       reportUrl: page.url(),
+      error: blockReason ?? undefined,
     };
   } catch (err) {
     const msg = (err as Error).message;
-    log(`Capture failed: ${msg}`);
+    const blocked = err instanceof BlockedError;
+    log(`Capture ${blocked ? "blocked" : "failed"}: ${msg}`);
     return {
       ok: false,
+      blocked,
       platform,
-      source: platform === "iiq" ? "iiq-credit-report" : "fsn-new",
+      source: platform === "iiq" ? "iiq-credit-report" : platform === "smartcredit" ? "smartcredit" : platform === "freezecard" ? "freezecard" : "fsn-new",
       text: "",
       screenshots: ctx.screenshots,
       warnings: ctx.warnings,

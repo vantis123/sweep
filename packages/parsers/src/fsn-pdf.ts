@@ -50,10 +50,18 @@ import {
   type BureauSummary,
   type CreditReport,
   type Inquiry,
+  type PersonalInfo,
 } from "./types.ts";
 import { parseDollar } from "./shared.ts";
 
 const BUREAUS: readonly Bureau[] = ["equifax", "experian", "transunion"] as const;
+
+export interface PositionedItem {
+  str: string;
+  x: number;
+  y: number;
+  page?: number;
+}
 
 const NEGATIVE_STATUS_TOKENS = [
   "COLLECTION",
@@ -100,6 +108,60 @@ export function parseFSNPDF(text: string): CreditReport {
   extractAccounts(lines, report);
   extractCollectionsSection(lines, report);
   extractPersonalInfo(lines, report);
+  extractInquiries(lines, report);
+
+  if (!report.scores.equifax) report.warnings.push("Missing equifax score");
+  if (!report.scores.experian) report.warnings.push("Missing experian score");
+  if (!report.scores.transunion) report.warnings.push("Missing transunion score");
+
+  return report;
+}
+
+export function parseFSNPDFPositioned(text: string, positionedItems?: PositionedItem[]): CreditReport {
+  const report: CreditReport = {
+    platform: "fsn",
+    reportDate: null,
+    referenceNumber: null,
+    scores: { equifax: null, experian: null, transunion: null },
+    summary: { equifax: {}, experian: {}, transunion: {} },
+    accounts: [],
+    inquiries: [],
+    publicRecords: [],
+    personalInfo: {},
+    warnings: [],
+    errors: [],
+  };
+
+  if (!isFSNPdfFormat(text)) {
+    report.errors.push("Not a Three Bureau Credit Report PDF");
+    return report;
+  }
+
+  const lines = text.split(/\r?\n/);
+
+  report.reportDate = extractReportDate(lines);
+  extractScores(lines, report);
+  extractOtherCreditItems(lines, report);
+  extractAccountTypeSummary(lines, report);
+
+  if (positionedItems && positionedItems.length > 0) {
+    extractAccountsPositioned(positionedItems, lines, report);
+  } else {
+    extractAccounts(lines, report);
+  }
+  extractCollectionsSection(lines, report);
+
+  if (positionedItems && positionedItems.length > 0) {
+    extractPersonalInfoPositioned(positionedItems, report);
+    const hasName = report.personalInfo.name?.equifax || report.personalInfo.name?.experian || report.personalInfo.name?.transunion;
+    const hasAddr = report.personalInfo.currentAddress?.equifax || report.personalInfo.currentAddress?.experian || report.personalInfo.currentAddress?.transunion;
+    if (!hasName || !hasAddr) {
+      extractPersonalInfo(lines, report);
+    }
+  } else {
+    extractPersonalInfo(lines, report);
+  }
+
   extractInquiries(lines, report);
 
   if (!report.scores.equifax) report.warnings.push("Missing equifax score");
@@ -280,8 +342,12 @@ function extractAccountTypeSummary(lines: string[], report: CreditReport): void 
 
 // Status in parens is optional — many OPEN accounts omit it.
 const HEADER_RE = /^(\d+)\.(\d+)\s+(.+?)(?:\s+\(([A-Z][A-Z0-9 \-\/]*?)\))?\s*$/;
-// TOC lines end with a bare page number; reject those.
+// TOC lines end with a bare page number (with or without a status in parens before it).
 const TOC_TAIL_RE = /\s+\d{1,3}$/;
+const TOC_PAREN_TAIL_RE = /\)\s+\d{1,3}$/;
+
+// Top-level section heading ("11. Collections", "12. Public Records") — NOT a sub-item like "2.1"
+const SECTION_HEADING_RE = /^\d+\.\s+[A-Za-z]/;
 
 function extractAccounts(lines: string[], report: CreditReport): void {
   type AccountHeader = {
@@ -294,8 +360,8 @@ function extractAccounts(lines: string[], report: CreditReport): void {
   const headers: AccountHeader[] = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = (lines[i] ?? "").trim();
-    // Skip TOC entries — they have a trailing page number and no status parens
-    if (!raw.includes("(") && TOC_TAIL_RE.test(raw)) continue;
+    // Skip TOC entries — trailing page number, with or without status parens
+    if (TOC_TAIL_RE.test(raw) && (!raw.includes("(") || TOC_PAREN_TAIL_RE.test(raw))) continue;
     const m = raw.match(HEADER_RE);
     if (!m) continue;
     headers.push({
@@ -307,22 +373,29 @@ function extractAccounts(lines: string[], report: CreditReport): void {
     });
   }
 
-  // Group by section.idx — keep the LAST one (the detail block, not the TOC).
-  const lastByKey = new Map<string, AccountHeader>();
-  for (const h of headers) {
-    const key = `${h.section}.${h.idx}`;
-    lastByKey.set(key, h);
-  }
+  // Sort all headers by position in the file so blocks don't overlap
+  headers.sort((a, b) => a.line - b.line);
 
-  // Sort by section then idx so output order matches the report
-  const detailHeaders = Array.from(lastByKey.values()).sort((a, b) =>
-    a.section === b.section ? a.idx - b.idx : a.section - b.section
-  );
-
-  for (let h = 0; h < detailHeaders.length; h++) {
-    const header = detailHeaders[h]!;
-    const next = detailHeaders[h + 1];
-    const blockEnd = next?.line ?? lines.length;
+  // Parse every block, then content-dedupe afterward
+  type ParsedEntry = {
+    header: AccountHeader;
+    account: Account;
+    bureaus: Partial<Record<Bureau, BureauAccountDetail>>;
+  };
+  const parsed: ParsedEntry[] = [];
+  for (let h = 0; h < headers.length; h++) {
+    const header = headers[h]!;
+    const next = headers[h + 1];
+    let blockEnd = next?.line ?? lines.length;
+    // Cap at the next top-level section heading so the last account in a
+    // section doesn't bleed into Collections / Public Records / Inquiries.
+    for (let k = header.line + 1; k < blockEnd; k++) {
+      const raw = (lines[k] ?? "").trim();
+      if (SECTION_HEADING_RE.test(raw) && !HEADER_RE.test(raw)) {
+        blockEnd = k;
+        break;
+      }
+    }
     const block = lines.slice(header.line + 1, blockEnd);
 
     const isCollectionsSection = header.section === 11;
@@ -334,18 +407,90 @@ function extractAccounts(lines: string[], report: CreditReport): void {
     const isNeg = isCollectionsSection || isHeaderNegative || blockNegative;
     const category = pickCategory(header.statusToken, blockNegative, isCollectionsSection);
 
-    report.accounts.push({
-      creditor: header.creditor,
-      category,
-      isNegative: isNeg,
+    parsed.push({
+      header,
+      account: { creditor: header.creditor, category, isNegative: isNeg, bureaus: detail.bureaus },
       bureaus: detail.bureaus,
     });
+  }
+
+  // Content-based dedupe: collapse only when creditor + account# + dateOpened + balance + status + bureaus ALL match
+  function accountFingerprint(e: ParsedEntry): string {
+    const parts: string[] = [e.header.creditor.toUpperCase()];
+    for (const b of BUREAUS) {
+      const d = e.bureaus[b];
+      if (!d) { parts.push("-"); continue; }
+      parts.push([
+        d.accountNumber ?? "",
+        d.dateOpened ?? "",
+        String(d.balance ?? ""),
+        d.accountStatus ?? "",
+      ].join("|"));
+    }
+    return parts.join("||");
+  }
+
+  const seen = new Set<string>();
+  for (const entry of parsed) {
+    const fp = accountFingerprint(entry);
+    if (seen.has(fp)) continue;
+    seen.add(fp);
+    report.accounts.push(entry.account);
   }
 }
 
 interface ParsedAccountBlock {
   bureaus: Partial<Record<Bureau, BureauAccountDetail>>;
   blockNegativeFlag: boolean;
+}
+
+// Split a remainder string into 3 bureau values when multi-word values foil the
+// column regex. Strategy: if the text contains "N/A" tokens, use those as anchors.
+// Otherwise, try to find the longest repeating token sequence and split on it.
+function splitThreeValues(text: string): [string, string, string] | null {
+  const raw = text.trim();
+  // Fast path: double-space separated (some PDFs preserve column gaps)
+  const ds = raw.split(/\s{2,}/);
+  if (ds.length === 3) return [ds[0]!.trim(), ds[1]!.trim(), ds[2]!.trim()];
+
+  // Split by N/A anchors — replace N/A tokens and split
+  const tokens = raw.split(/\s+/);
+  const naIndices = tokens.reduce<number[]>((acc, t, i) => {
+    if (/^N\/A$/i.test(t)) acc.push(i);
+    return acc;
+  }, []);
+
+  if (naIndices.length >= 2) {
+    // At least 2 N/A — take them as boundaries
+    const first = tokens.slice(0, naIndices[0]).join(" ") || "N/A";
+    const second = naIndices.length === 2
+      ? tokens.slice(naIndices[0]! + 1, naIndices[1]).join(" ") || "N/A"
+      : "N/A";
+    const third = tokens.slice(naIndices[naIndices.length - 1]! + 1).join(" ") || "N/A";
+    return [first, second, third];
+  }
+  if (naIndices.length === 1) {
+    const naIdx = naIndices[0]!;
+    const before = tokens.slice(0, naIdx).join(" ");
+    const after = tokens.slice(naIdx + 1).join(" ");
+    // N/A is one of the three; figure out which bureau by position
+    if (!before) return ["N/A", after || "N/A", "N/A"];
+    if (!after) return [before, "N/A", "N/A"];
+    // N/A in the middle or we guess based on word counts
+    return [before, "N/A", after];
+  }
+
+  // No N/A — try repeating-pattern detection. Count total words.
+  if (tokens.length % 3 === 0) {
+    const n = tokens.length / 3;
+    return [
+      tokens.slice(0, n).join(" "),
+      tokens.slice(n, 2 * n).join(" "),
+      tokens.slice(2 * n).join(" "),
+    ];
+  }
+
+  return null;
 }
 
 function parseAccountBlock(block: string[], header: { creditor: string }): ParsedAccountBlock {
@@ -361,7 +506,36 @@ function parseAccountBlock(block: string[], header: { creditor: string }): Parse
     const row = (block[i] ?? "").trim();
     if (!row) continue;
 
-    // Three-column pattern: "<Label> <eq> <ex> <tu>"
+    // Known multi-word labels whose values can also be multi-word (e.g.
+    // "Account Status Paid As Agreed Paid As Agreed Paid As Agreed").
+    // Try these BEFORE the generic regex, which mis-splits them.
+    const KNOWN_LABELS_RE = /^(Account Status|Account Number|Activity Designator|Loan Type|Account Type|Date Opened|Date Closed|Date Reported|Credit Limit|Reported Balance|Balance|High Credit|High Balance|Monthly Payment Amount|Monthly Payment|Amount Past Due|Past Due|Charge Off Amount|Collection Account|Charge Off|Included in Bankruptcy)\s+(.+)$/;
+    const mw = row.match(KNOWN_LABELS_RE);
+    if (mw) {
+      const mwLabel = mw[1]!;
+      const mwRest = mw[2]!;
+      const parts = splitThreeValues(mwRest);
+      if (parts) {
+        const mwLower = mwLabel.toLowerCase();
+        if (
+          mwLower === "collection account" ||
+          mwLower === "charge off" ||
+          mwLower === "included in bankruptcy" ||
+          /past due/.test(mwLower)
+        ) {
+          if (parseNonZero(parts[0]) || parseNonZero(parts[1]) || parseNonZero(parts[2])) {
+            blockNegativeFlag = true;
+          }
+        } else {
+          assignField(bureaus.equifax!, mwLabel, parts[0]);
+          assignField(bureaus.experian!, mwLabel, parts[1]);
+          assignField(bureaus.transunion!, mwLabel, parts[2]);
+        }
+      }
+      continue;
+    }
+
+    // Generic three-column pattern: "<Label> <eq> <ex> <tu>"
     const m = row.match(/^([A-Za-z][A-Za-z0-9 \-\/]+?)\s{1,}([A-Za-z0-9$,.\-\/]+(?:\s[A-Za-z0-9$,.\-]+)?)\s+([A-Za-z0-9$,.\-\/]+(?:\s[A-Za-z0-9$,.\-]+)?)\s+([A-Za-z0-9$,.\-\/]+(?:\s[A-Za-z0-9$,.\-]+)?)\s*$/);
     if (!m) continue;
     const label = (m[1] ?? "").trim();
@@ -607,16 +781,55 @@ function extractPersonalInfo(lines: string[], report: CreditReport): void {
 }
 
 const PI_HORIZ_RE: [RegExp, PIField][] = [
-  [/^Name\s{2,}(.+)$/i, "name"],
-  [/^Social Security Number\s{2,}(.+)$/i, "ssnLast4"],
-  [/^SSN\s{2,}(.+)$/i, "ssnLast4"],
-  [/^Date Of Birth\s{2,}(.+)$/i, "birthYear"],
-  [/^Date of Birth\s{2,}(.+)$/i, "birthYear"],
-  [/^DOB\s{2,}(.+)$/i, "birthYear"],
-  [/^(?:Current )?Address\s{2,}(.+)$/i, "currentAddress"],
-  [/^Employer\s{2,}(.+)$/i, "employer"],
-  [/^Phone\s{2,}(.+)$/i, "phone"],
+  [/^Name\s+(.+)$/i, "name"],
+  [/^Social Security Number\s+(.+)$/i, "ssnLast4"],
+  [/^SSN\s+(.+)$/i, "ssnLast4"],
+  [/^Date Of Birth\s+(.+)$/i, "birthYear"],
+  [/^Date of Birth\s+(.+)$/i, "birthYear"],
+  [/^DOB\s+(.+)$/i, "birthYear"],
+  [/^(?:Current )?Address\s+(.+)$/i, "currentAddress"],
+  [/^Employer\s+(.+)$/i, "employer"],
+  [/^Phone\s+(.+)$/i, "phone"],
 ];
+
+function splitPIValues(rest: string, field: PIField): string[] {
+  const bySpaces = rest.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+  if (bySpaces.length >= 3) return bySpaces;
+
+  if (field === "ssnLast4") {
+    const m = rest.match(/(?:x{3,}\s*\d{4}|\*{3}[-*]*\d{4}|N\/A)/gi);
+    if (m && m.length >= 3) return m.map(s => {
+      const digits = s.match(/\d{4}$/);
+      return digits ? digits[0] : s.trim();
+    });
+  }
+  if (field === "birthYear") {
+    const m = rest.match(/(?:[A-Z][a-z]{2,8}\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}|N\/A|-+)/gi);
+    if (m && m.length >= 3) return m.map(s => s.trim());
+  }
+  if (field === "currentAddress") {
+    const zipMatches = [...rest.matchAll(/[A-Z]{2}\s+\d{5}/g)];
+    if (zipMatches.length >= 3) {
+      const parts: string[] = [];
+      let cursor = 0;
+      for (let z = 0; z < 3; z++) {
+        const zm = zipMatches[z]!;
+        const segEnd = zm.index! + zm[0].length;
+        parts.push(rest.slice(cursor, segEnd).trim());
+        cursor = segEnd;
+      }
+      if (parts.every(p => p.length > 0)) return parts;
+    }
+    return ["", "", ""];
+  }
+  if (field === "name") {
+    return ["", "", ""];
+  }
+
+  return [rest];
+}
+
+const PI_STOP_RE = /^(Status|Date Reported|Information Reported|Formerly|Former|Previous\s+Address|Equifax\s+Experian)/i;
 
 function extractPersonalInfoHorizontal(
   lines: string[], start: number, end: number, report: CreditReport
@@ -626,13 +839,17 @@ function extractPersonalInfoHorizontal(
   for (let i = start; i < end; i++) {
     const line = (lines[i] ?? "").trim();
     if (!line) continue;
+    if (/Three Bureau Credit Report/i.test(line)) continue;
 
+    let matched = false;
     for (const [re, field] of PI_HORIZ_RE) {
       const m = line.match(re);
       if (!m) continue;
+      matched = true;
+      if (field === "currentAddress" && info.currentAddress) break;
       const rest = m[1]!.trim();
       if (!rest) break;
-      const parts = rest.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+      const parts = splitPIValues(rest, field);
       if (parts.length >= 3) {
         info[field] = {
           equifax: parts[0]!,
@@ -645,6 +862,40 @@ function extractPersonalInfoHorizontal(
           experian: parts[0]!,
           transunion: parts[0]!,
         };
+      }
+
+      if (field === "currentAddress") {
+        const contBureau: [string[], string[], string[]] = [[], [], []];
+        let j = i + 1;
+        for (; j < end; j++) {
+          const nl = (lines[j] ?? "").trim();
+          if (!nl) continue;
+          if (PI_HORIZ_RE.some(([r]) => r.test(nl))) break;
+          if (PI_STOP_RE.test(nl)) break;
+          if (/Three Bureau Credit Report/i.test(nl)) break;
+          const cleaned = nl.replace(/\bN\/A\b/g, "").trim();
+          if (!cleaned) continue;
+          const split = splitPIValues(cleaned, "currentAddress");
+          if (split.length >= 3) {
+            contBureau[0].push(split[0]!);
+            contBureau[1].push(split[1]!);
+            contBureau[2].push(split[2]!);
+          }
+        }
+        if (info.currentAddress) {
+          const bureaus = ["equifax", "experian", "transunion"] as const;
+          for (let bi = 0; bi < 3; bi++) {
+            const b = bureaus[bi];
+            const v = info.currentAddress[b] ?? "";
+            const cont = contBureau[bi].filter(Boolean).join(", ");
+            if (v && v !== "N/A" && cont) {
+              info.currentAddress[b] = v + ", " + cont;
+            } else if ((!v || v === "N/A") && cont) {
+              info.currentAddress[b] = cont;
+            }
+          }
+        }
+        i = j - 1;
       }
       break;
     }
@@ -691,10 +942,519 @@ function extractPersonalInfoVertical(
   report.personalInfo = info;
 }
 
+// ── X-position personal info extraction (from pdfjs getTextContent) ─
+
+const PI_POS_LABELS: [RegExp, PIField][] = [
+  [/^Name$/i, "name"],
+  [/^Also Known As$/i, "name"],
+  [/^Formerly Known As$/i, "name"],
+  [/^Date of Birth$/i, "birthYear"],
+  [/^Year of Birth$/i, "birthYear"],
+  [/^DOB$/i, "birthYear"],
+  [/^Current Address$/i, "currentAddress"],
+  [/^Address$/i, "currentAddress"],
+  [/^Social Security Number$/i, "ssnLast4"],
+];
+
+const PI_POS_STOP_RE = /^(Previous\s+Address|Former|Employer|Phone)/i;
+const PI_POS_SKIP_RE = /^(Date Reported|Information Reported|Contact Information|Identification|Creditors use|Contact information|Identification is)/i;
+
+function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditReport): void {
+  // Sort by page asc, y desc (top-to-bottom per page), x asc
+  const sorted = [...items].sort((a, b) => {
+    const pa = a.page ?? 1;
+    const pb = b.page ?? 1;
+    if (pa !== pb) return pa - pb;
+    if (Math.abs(a.y - b.y) > 3) return b.y - a.y;
+    return a.x - b.x;
+  });
+
+  // Group into lines — items from different pages never merge
+  const lines: PositionedItem[][] = [];
+  let cur: PositionedItem[] = [];
+  let lastY: number | null = null;
+  let lastPage: number | null = null;
+  for (const it of sorted) {
+    const pg = it.page ?? 1;
+    if (lastY === null || lastPage !== pg || Math.abs(it.y - lastY) > 3) {
+      if (cur.length > 0) lines.push(cur);
+      cur = [it];
+      lastY = it.y;
+      lastPage = pg;
+    } else {
+      cur.push(it);
+    }
+  }
+  if (cur.length > 0) lines.push(cur);
+
+  // Anchor on the LAST numbered section heading — the first match is typically the
+  // TOC (which has a trailing page number that pdfjs may or may not split out).
+  let piStart = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const lineText = lines[i]!.map(it => it.str).join(" ").trim();
+    if (/^\d+\.\s*Personal Information(\s+\d{1,3})?$/i.test(lineText)) {
+      piStart = i;
+      break;
+    }
+  }
+  if (piStart < 0) return;
+
+  let piEnd = lines.length;
+  for (let i = piStart + 1; i < lines.length; i++) {
+    const lineText = lines[i]!.map(it => it.str).join(" ");
+    if (/^\d+\.\s/.test(lineText) && !/Personal Information/i.test(lineText)) {
+      piEnd = i;
+      break;
+    }
+  }
+
+  const piLines = lines.slice(piStart, piEnd);
+
+  type ColDef = { bureau: Bureau; xStart: number; xEnd: number };
+  let columns: ColDef[] | null = null;
+
+  function parseBureauHeader(line: PositionedItem[]): ColDef[] | null {
+    const bureauTokens: { bureau: Bureau; x: number }[] = [];
+    for (const it of line) {
+      if (/^TransUnion$/i.test(it.str)) bureauTokens.push({ bureau: "transunion", x: it.x });
+      else if (/^Experian$/i.test(it.str)) bureauTokens.push({ bureau: "experian", x: it.x });
+      else if (/^Equifax$/i.test(it.str)) bureauTokens.push({ bureau: "equifax", x: it.x });
+    }
+    if (bureauTokens.length < 3) return null;
+    bureauTokens.sort((a, b) => a.x - b.x);
+    return bureauTokens.map((bt, idx) => ({
+      bureau: bt.bureau,
+      xStart: bt.x,
+      xEnd: idx < bureauTokens.length - 1 ? bureauTokens[idx + 1]!.x : 9999,
+    }));
+  }
+
+  for (const line of piLines) {
+    columns = parseBureauHeader(line);
+    if (columns) break;
+  }
+
+  if (!columns) {
+    report.warnings.push("Positioned items: could not find bureau header columns");
+    return;
+  }
+
+  function assignToBureau(x: number): Bureau | null {
+    for (const col of columns!) {
+      if (x >= col.xStart - 5 && x < col.xEnd - 5) return col.bureau;
+    }
+    return null;
+  }
+
+  const info: PersonalInfo = {};
+  let currentField: PIField | null = null;
+  let isAddrCont = false;
+  let hadCurrentAddr = false;
+
+  for (let li = 0; li < piLines.length; li++) {
+    const line = piLines[li]!;
+    if (line.length === 0) continue;
+
+    // Bureau header row — update column defs (handles subsections with different x-positions)
+    const newCols = parseBureauHeader(line);
+    if (newCols) { columns = newCols; continue; }
+
+    const leftToken = line[0]!.str;
+    const lineText = line.map(it => it.str).join(" ").trim();
+
+    // Section heading line itself — skip
+    if (/^\d+\.\s*Personal Information$/i.test(lineText)) continue;
+
+    if (PI_POS_STOP_RE.test(leftToken)) {
+      currentField = null;
+      isAddrCont = false;
+      continue;
+    }
+
+    // Neutral rows that appear between Address blocks — skip without killing state
+    if (PI_POS_SKIP_RE.test(leftToken)) continue;
+
+    // Status row: if it follows an Address label, check Current vs Former
+    if (/^Status$/i.test(leftToken)) {
+      const statusValues = line.slice(1).map(it => it.str).join(" ").trim();
+      if (/Former/i.test(statusValues) && currentField === "currentAddress") {
+        if (info.currentAddress && !hadCurrentAddr) {
+          delete info.currentAddress;
+        }
+        currentField = null;
+        isAddrCont = false;
+      } else if (/Current/i.test(statusValues) && currentField === "currentAddress") {
+        hadCurrentAddr = true;
+      }
+      continue;
+    }
+
+    const labelMatch = PI_POS_LABELS.find(([re]) => re.test(leftToken));
+    if (labelMatch) {
+      currentField = labelMatch[1];
+      isAddrCont = false;
+
+      // For address: skip if we already captured a Current address
+      if (currentField === "currentAddress" && hadCurrentAddr) {
+        currentField = null;
+        continue;
+      }
+
+      if (info[currentField] && currentField !== "currentAddress") {
+        continue;
+      }
+
+      const valueTokens = line.filter(it =>
+        !PI_POS_LABELS.some(([re]) => re.test(it.str)) &&
+        !/^N\/A$/i.test(it.str)
+      );
+      if (valueTokens.length > 0) {
+        const perBureau: Record<Bureau, string[]> = { equifax: [], experian: [], transunion: [] };
+        for (const it of valueTokens) {
+          const b = assignToBureau(it.x);
+          if (b) perBureau[b].push(it.str);
+        }
+        if (!info[currentField]) info[currentField] = {};
+        for (const b of BUREAUS) {
+          const val = perBureau[b].join(" ").trim();
+          if (val) info[currentField]![b] = val;
+        }
+        if (currentField === "currentAddress") isAddrCont = true;
+      }
+      continue;
+    }
+
+    if (isAddrCont && currentField === "currentAddress") {
+      const isNewLabel = PI_HORIZ_RE.some(([re]) => re.test(lineText));
+      const isNextPosLabel = PI_POS_LABELS.some(([re]) => re.test(leftToken));
+      if (isNewLabel || isNextPosLabel) {
+        isAddrCont = false;
+        hadCurrentAddr = true;
+        continue;
+      }
+
+      const perBureau: Record<Bureau, string[]> = { equifax: [], experian: [], transunion: [] };
+      for (const it of line) {
+        const b = assignToBureau(it.x);
+        if (b) perBureau[b].push(it.str);
+      }
+      for (const b of BUREAUS) {
+        const val = perBureau[b].join(" ").trim();
+        if (val && info.currentAddress?.[b]) {
+          info.currentAddress[b] = info.currentAddress[b] + ", " + val;
+        }
+      }
+      continue;
+    }
+
+    currentField = null;
+    isAddrCont = false;
+  }
+
+  // Mark address as captured if we got here with one
+  if (info.currentAddress) hadCurrentAddr = true;
+
+  report.personalInfo = info;
+}
+
+// ── Positioned-items account extraction ─────────────────────────
+//
+// Uses pdfjs x-coordinates to assign each text fragment to its bureau
+// column, avoiding the text-merging artifacts that foil regex splitting
+// (e.g. "Pays as Agreed Pays as Agreed" in one cell, or "$15,300$15,300"
+// concatenated into "$1,530,015,300").
+
+type PosColDef = { bureau: Bureau; xStart: number; xEnd: number };
+
+const ACCT_DETAIL_LABELS = new Set([
+  "Account Status", "Account Number", "Activity Designator", "Loan Type",
+  "Account Type", "Date Opened", "Date Closed", "Date Reported",
+  "Credit Limit", "Reported Balance", "Balance", "High Credit",
+  "High Balance", "Monthly Payment Amount", "Monthly Payment",
+  "Amount Past Due", "Past Due", "Charge Off Amount",
+]);
+const ACCT_NEG_LABELS = new Set([
+  "Collection Account", "Charge Off", "Included in Bankruptcy",
+]);
+
+function groupIntoLines(items: PositionedItem[]): PositionedItem[][] {
+  const sorted = [...items].sort((a, b) => {
+    const pa = a.page ?? 1;
+    const pb = b.page ?? 1;
+    if (pa !== pb) return pa - pb;
+    if (Math.abs(a.y - b.y) > 3) return b.y - a.y;
+    return a.x - b.x;
+  });
+  const lines: PositionedItem[][] = [];
+  let cur: PositionedItem[] = [];
+  let lastY: number | null = null;
+  let lastPage: number | null = null;
+  for (const it of sorted) {
+    const pg = it.page ?? 1;
+    if (lastY === null || lastPage !== pg || Math.abs(it.y - lastY) > 3) {
+      if (cur.length > 0) lines.push(cur);
+      cur = [it];
+      lastY = it.y;
+      lastPage = pg;
+    } else {
+      cur.push(it);
+    }
+  }
+  if (cur.length > 0) lines.push(cur);
+  return lines;
+}
+
+function findBureauColumns(line: PositionedItem[]): PosColDef[] | null {
+  const tokens: { bureau: Bureau; x: number }[] = [];
+  for (const it of line) {
+    if (/^Equifax$/i.test(it.str)) tokens.push({ bureau: "equifax", x: it.x });
+    else if (/^Experian$/i.test(it.str)) tokens.push({ bureau: "experian", x: it.x });
+    else if (/^TransUnion$/i.test(it.str)) tokens.push({ bureau: "transunion", x: it.x });
+  }
+  if (tokens.length < 3) return null;
+  tokens.sort((a, b) => a.x - b.x);
+  return tokens.map((t, i) => ({
+    bureau: t.bureau,
+    xStart: t.x,
+    xEnd: i < tokens.length - 1 ? tokens[i + 1]!.x : 9999,
+  }));
+}
+
+function assignBureauByX(x: number, cols: PosColDef[]): Bureau | null {
+  for (const col of cols) {
+    if (x >= col.xStart - 5 && x < col.xEnd - 5) return col.bureau;
+  }
+  return null;
+}
+
+function extractAccountsPositioned(
+  items: PositionedItem[],
+  textLines: string[],
+  report: CreditReport,
+): void {
+  const posLines = groupIntoLines(items);
+
+  // Find account section headers: "N.M Creditor (STATUS)" lines by matching
+  // the positioned text against the same HEADER_RE, skipping TOC entries.
+  type PosAccountHeader = {
+    posLineIdx: number;
+    section: number;
+    idx: number;
+    creditor: string;
+    statusToken: string;
+  };
+  const headers: PosAccountHeader[] = [];
+  for (let li = 0; li < posLines.length; li++) {
+    const lineText = posLines[li]!.map(it => it.str).join(" ").trim();
+    if (TOC_TAIL_RE.test(lineText) && (!lineText.includes("(") || TOC_PAREN_TAIL_RE.test(lineText))) continue;
+    const m = lineText.match(HEADER_RE);
+    if (!m) continue;
+    headers.push({
+      posLineIdx: li,
+      section: parseInt(m[1]!, 10),
+      idx: parseInt(m[2]!, 10),
+      creditor: m[3]!.trim(),
+      statusToken: (m[4] ?? "OPEN").trim(),
+    });
+  }
+
+  headers.sort((a, b) => a.posLineIdx - b.posLineIdx);
+
+  type ParsedPosEntry = {
+    header: PosAccountHeader;
+    account: Account;
+    bureaus: Partial<Record<Bureau, BureauAccountDetail>>;
+  };
+  const parsed: ParsedPosEntry[] = [];
+
+  for (let h = 0; h < headers.length; h++) {
+    const header = headers[h]!;
+    let nextIdx = headers[h + 1]?.posLineIdx ?? posLines.length;
+    // Cap at the next top-level section heading so the last account in a
+    // section doesn't bleed into Collections / Public Records / Inquiries.
+    for (let k = header.posLineIdx + 1; k < nextIdx; k++) {
+      const lineText = posLines[k]!.map(it => it.str).join(" ").trim();
+      if (SECTION_HEADING_RE.test(lineText) && !HEADER_RE.test(lineText)) {
+        nextIdx = k;
+        break;
+      }
+    }
+    const blockLines = posLines.slice(header.posLineIdx + 1, nextIdx);
+
+    const isCollectionsSection = header.section === 11;
+    const isHeaderNegative = NEGATIVE_STATUS_TOKENS.some(t => header.statusToken.includes(t));
+
+    // Find bureau column header within this block
+    let columns: PosColDef[] | null = null;
+    for (const line of blockLines) {
+      columns = findBureauColumns(line);
+      if (columns) break;
+    }
+
+    const bureaus: Partial<Record<Bureau, BureauAccountDetail>> = {
+      equifax: {},
+      experian: {},
+      transunion: {},
+    };
+    let blockNegativeFlag = false;
+
+    if (columns) {
+      // The label column is everything to the left of the first bureau column
+      const labelXEnd = columns[0]!.xStart - 5;
+
+      for (const line of blockLines) {
+        if (findBureauColumns(line)) continue;
+        const lineText = line.map(it => it.str).join(" ").trim();
+        if (!lineText || /^Three Bureau Credit Report/i.test(lineText)) continue;
+
+        // Extract label from items in the label column
+        const labelItems = line.filter(it => it.x < labelXEnd);
+        const label = labelItems.map(it => it.str).join(" ").trim();
+        if (!label) continue;
+
+        // Extract per-bureau values from items in bureau columns
+        const perBureau: Record<Bureau, string[]> = { equifax: [], experian: [], transunion: [] };
+        for (const it of line) {
+          if (it.x < labelXEnd) continue;
+          const b = assignBureauByX(it.x, columns);
+          if (b) perBureau[b].push(it.str);
+        }
+        const eq = perBureau.equifax.join(" ").trim();
+        const ex = perBureau.experian.join(" ").trim();
+        const tu = perBureau.transunion.join(" ").trim();
+
+        // Check for negative indicator labels
+        const lowerLabel = label.toLowerCase();
+        const isNegLabel = ACCT_NEG_LABELS.has(label) || /past due/i.test(lowerLabel);
+        if (isNegLabel) {
+          if (parseNonZero(eq) || parseNonZero(ex) || parseNonZero(tu)) {
+            blockNegativeFlag = true;
+          }
+          continue;
+        }
+
+        // Match known detail labels and assign
+        const matchedLabel = [...ACCT_DETAIL_LABELS].find(
+          dl => lowerLabel === dl.toLowerCase() || label === dl,
+        );
+        if (matchedLabel) {
+          assignField(bureaus.equifax!, matchedLabel, eq);
+          assignField(bureaus.experian!, matchedLabel, ex);
+          assignField(bureaus.transunion!, matchedLabel, tu);
+        }
+      }
+    } else {
+      // No column header found in positioned data — fall back to text parse
+      // Find the same block in the text lines and use the text-based parser
+      const textBlock = findTextBlock(header, textLines);
+      if (textBlock) {
+        const result = parseAccountBlock(textBlock, header);
+        Object.assign(bureaus, result.bureaus);
+        blockNegativeFlag = result.blockNegativeFlag;
+      }
+    }
+
+    // Drop bureaus with no useful data
+    for (const b of BUREAUS) {
+      const d = bureaus[b];
+      if (!d || Object.keys(d).length === 0) delete bureaus[b];
+    }
+
+    const isNeg = isCollectionsSection || isHeaderNegative || blockNegativeFlag;
+    const category = pickCategory(header.statusToken, blockNegativeFlag, isCollectionsSection);
+
+    parsed.push({
+      header,
+      account: { creditor: header.creditor, category, isNegative: isNeg, bureaus },
+      bureaus,
+    });
+  }
+
+  // Content-based dedupe
+  function fp(e: ParsedPosEntry): string {
+    const parts: string[] = [e.header.creditor.toUpperCase()];
+    for (const b of BUREAUS) {
+      const d = e.bureaus[b];
+      if (!d) { parts.push("-"); continue; }
+      parts.push([d.accountNumber ?? "", d.dateOpened ?? "", String(d.balance ?? ""), d.accountStatus ?? ""].join("|"));
+    }
+    return parts.join("||");
+  }
+  const seen = new Set<string>();
+  for (const entry of parsed) {
+    const f = fp(entry);
+    if (seen.has(f)) continue;
+    seen.add(f);
+    report.accounts.push(entry.account);
+  }
+}
+
+function findTextBlock(
+  header: { creditor: string; section: number; idx: number },
+  lines: string[],
+): string[] | null {
+  const pattern = new RegExp(
+    `^${header.section}\\.${header.idx}\\s+` +
+    header.creditor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
+  for (let i = 0; i < lines.length; i++) {
+    if (pattern.test((lines[i] ?? "").trim())) {
+      let end = lines.length;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (HEADER_RE.test((lines[j] ?? "").trim())) { end = j; break; }
+      }
+      return lines.slice(i + 1, end);
+    }
+  }
+  return null;
+}
+
 // ── Inquiry extraction ──────────────────────────────────────────
 
 const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
 const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
+
+const ADDR_SUFFIXES = new Set([
+  "STREET", "ST", "STRE", "AVENUE", "AVE", "AVEN", "ROAD", "RD",
+  "DRIVE", "DR", "BOULEVARD", "BLVD", "LANE", "LN", "COURT", "CT",
+  "CIRCLE", "CIR", "PLACE", "PL", "PARKWAY", "PKWY", "HIGHWAY", "HWY",
+  "FREEWAY", "FWY", "FW", "TRAIL", "TRL", "WAY", "TERRACE", "TER",
+  "PLAZA", "PLZ", "SQUARE", "SQ", "LOOP", "CENTER", "CTR", "FLOOR", "FL",
+]);
+
+const ADDR_DIRECTIONALS = new Set([
+  "N", "S", "E", "W", "NE", "NW", "SE", "SW",
+  "NORTH", "SOUTH", "EAST", "WEST",
+]);
+
+export function stripInquiryAddress(raw: string): string {
+  const tokens = raw.split(/\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!/^\d{1,6}$/.test(tokens[i]!)) continue;
+
+    let hasSuffix = false;
+    for (let j = i + 1; j < tokens.length; j++) {
+      if (ADDR_SUFFIXES.has(tokens[j]!.toUpperCase())) { hasSuffix = true; break; }
+    }
+
+    const nextUp = (tokens[i + 1] ?? "").toUpperCase();
+    if (hasSuffix || ADDR_DIRECTIONALS.has(nextUp)) {
+      const result = tokens.slice(0, i).join(" ").trim();
+      if (result) return result;
+    }
+  }
+
+  const poBox = raw.match(/\s+PO\s+BOX\s+\d+/i);
+  if (poBox) return raw.slice(0, poBox.index).trim();
+
+  const suite = raw.match(/\s+(?:SUITE|STE)[\s.]+\S+/i);
+  if (suite) return raw.slice(0, suite.index).trim();
+
+  const sz = raw.match(/[,\s]\s*[A-Z]{2}\s+\d{5}/);
+  if (sz) return raw.slice(0, sz.index).trim();
+
+  return raw.trim();
+}
 
 function extractInquiries(lines: string[], report: CreditReport): void {
   let start = -1;
@@ -729,6 +1489,19 @@ function extractInquiries(lines: string[], report: CreditReport): void {
       softEnd = hardIdx;
     } else if (hardIdx >= 0 && hardIdx < softIdx) {
       softEnd = end;
+      for (let i = softIdx + 1; i < end; i++) {
+        const line = (lines[i] ?? "").trim();
+        if (/^Date\s+Company\s+Address$/i.test(line)) {
+          let hasBureauBetween = false;
+          for (let j = softIdx + 1; j < i; j++) {
+            if (BUREAU_NAME_RE.test((lines[j] ?? "").trim())) {
+              hasBureauBetween = true;
+              break;
+            }
+          }
+          if (!hasBureauBetween) { softEnd = i; break; }
+        }
+      }
     } else {
       softEnd = softIdx + 1;
       for (let i = softIdx + 1; i < end; i++) {
@@ -742,24 +1515,35 @@ function extractInquiries(lines: string[], report: CreditReport): void {
     for (let i = softIdx; i < softEnd; i++) softLines.add(i);
   }
 
+  const bureauOrder: Bureau[] = [];
+  for (let i = start; i < end; i++) {
+    if (softLines.has(i)) continue;
+    const line = (lines[i] ?? "").trim();
+    const bm = line.match(BUREAU_NAME_RE);
+    if (bm) bureauOrder.push(bm[1]!.toLowerCase() as Bureau);
+  }
+
+  let dcaCount = 0;
   let currentBureau: Bureau | null = null;
   for (let i = start; i < end; i++) {
     if (softLines.has(i)) continue;
     const line = (lines[i] ?? "").trim();
     if (!line) continue;
     if (/^(Hard|Soft)\s+Inquiries$/i.test(line)) continue;
-    if (/^Date\s+Company\s+Address$/i.test(line)) continue;
+    if (/Three Bureau Credit Report/i.test(line)) continue;
+    if (BUREAU_NAME_RE.test(line)) continue;
 
-    const bureauMatch = line.match(BUREAU_NAME_RE);
-    if (bureauMatch) {
-      currentBureau = bureauMatch[1]!.toLowerCase() as Bureau;
+    if (/^Date\s+Company\s+Address$/i.test(line)) {
+      currentBureau = bureauOrder[dcaCount] ?? null;
+      dcaCount++;
       continue;
     }
 
     if (currentBureau) {
       const dateMatch = line.match(DATE_RE);
       if (dateMatch) {
-        const company = dateMatch[2]!.split(/\s{2,}/)[0]?.trim() || dateMatch[2]!.trim();
+        const rawCompany = dateMatch[2]!.split(/\s{2,}/)[0]?.trim() || dateMatch[2]!.trim();
+        const company = stripInquiryAddress(rawCompany);
         report.inquiries.push({
           bureau: currentBureau,
           creditor: company,

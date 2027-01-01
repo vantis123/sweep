@@ -1,17 +1,18 @@
 /**
  * @sweep/letter-engine — turns a CreditReport + the student's review choices
- * into per-bureau Affidavit of Truth letter inputs ready to render.
+ * into per-bureau dispute letter inputs ready to render.
  *
  * Flow:
  *   1. listDisputables(report) → every negative item + inquiry + public record
  *   2. UI lets the student uncheck items, pick a reason per item, set personal info
- *   3. buildAffidavitInputs({ report, selections, client }) → 3 AffidavitInputs
+ *   3. buildAffidavitInputs({ report, selections, client }) → per-bureau inputs
  *   4. renderAffidavitHtml(input) → HTML the pdf-renderer turns into a PDF page
  */
 
 import type { Bureau, CreditReport } from "@sweep/parsers";
 import { BUREAU_CONTACTS, BUREAU_ORDER } from "./bureaus.ts";
 import { reasonById } from "./reasons.ts";
+import { FCRA_LANGUAGE, pickRandom } from "./fcra-language.ts";
 import type { AffidavitInput, AffidavitItem, AffidavitPersonalInfoItem } from "./render-affidavit.ts";
 
 export interface ItemSelection {
@@ -21,6 +22,10 @@ export interface ItemSelection {
   detail: string;
   reasonId: string;
   customReasonText?: string;
+  accountNumber?: string;
+  balance?: number | null;
+  date?: string;
+  kind?: "account" | "inquiry" | "publicRecord";
 }
 
 export interface PersonalInfoSelection {
@@ -38,6 +43,7 @@ export interface ClientInfo {
   cityStateZip: string;
   dob: string;
   ssnLast4: string;
+  ssn?: string;
 }
 
 export interface BuildLettersInput {
@@ -46,6 +52,8 @@ export interface BuildLettersInput {
   itemSelections: ItemSelection[];
   personalInfoSelections: PersonalInfoSelection[];
   letterDate?: string;
+  letterType?: "initial" | "follow_up" | "section_623" | "inquiry" | "creditor_direct" | "aps";
+  round?: number;
 }
 
 export interface PerBureauLetter {
@@ -53,10 +61,12 @@ export interface PerBureauLetter {
   input: AffidavitInput;
 }
 
-function resolveReason(reasonId: string, customText?: string): string {
+function resolveReason(reasonId: string, customText?: string, fallbackPool?: string[]): string {
   if (customText && customText.trim().length > 0) return customText.trim();
   const r = reasonById(reasonId);
-  return r ? r.text : "This item is inaccurate and must be reinvestigated under FCRA §611.";
+  if (r) return r.text;
+  if (fallbackPool && fallbackPool.length > 0) return pickRandom(fallbackPool);
+  return "This item is inaccurate and must be reinvestigated under FCRA §611.";
 }
 
 function formatToday(): string {
@@ -67,17 +77,42 @@ function formatToday(): string {
   });
 }
 
+function mapLetterType(ext?: string): string {
+  const map: Record<string, string> = {
+    initial: "section_611_initial",
+    follow_up: "section_611_followup",
+    section_623: "section_623_verification",
+    inquiry: "inquiry_removal",
+    creditor_direct: "creditor_direct",
+    aps: "accounts_previously_disputed",
+  };
+  return map[ext ?? "initial"] ?? "section_611_initial";
+}
+
 export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[] {
   const date = input.letterDate?.trim() || formatToday();
+  const externalType = input.letterType ?? "initial";
+  const internalType = mapLetterType(externalType);
+  const language = FCRA_LANGUAGE[internalType] ?? FCRA_LANGUAGE.section_611_initial;
+  const isInquiry = externalType === "inquiry";
+  const round = input.round ?? 2;
+
   const out: PerBureauLetter[] = [];
 
   for (const bureau of BUREAU_ORDER) {
+    const reasonPool = isInquiry
+      ? (language.inquiry_reasons ?? [])
+      : (language.account_dispute_reasons ?? []);
+
     const items: AffidavitItem[] = input.itemSelections
       .filter((s) => s.bureau === bureau)
       .map((s) => ({
         creditor: s.creditor,
         detail: s.detail,
-        reasonText: resolveReason(s.reasonId, s.customReasonText),
+        accountNumber: s.accountNumber,
+        balance: s.balance,
+        date: s.date,
+        reasonText: resolveReason(s.reasonId, s.customReasonText, reasonPool),
       }));
 
     const personalInfoItems: AffidavitPersonalInfoItem[] = input.personalInfoSelections
@@ -90,6 +125,20 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
 
     if (items.length === 0 && personalInfoItems.length === 0) continue;
 
+    const openingParagraph = pickRandom(language.opening ?? []);
+
+    const allCitations = language.legal_citations ?? [];
+    const legalCitation1 = pickRandom(allCitations);
+    const legalCitation2 = allCitations.find(
+      (c) => c !== legalCitation1 && !legalCitation1.includes(c.substring(0, 40)),
+    ) ?? "";
+
+    const closingParagraph = pickRandom(language.closing ?? []);
+
+    const roundReference = externalType === "follow_up"
+      ? `This is Round ${round} of my dispute. Previous rounds have not resulted in the correction of the inaccurate information described below.`
+      : undefined;
+
     out.push({
       bureau,
       input: {
@@ -98,6 +147,12 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
         date,
         items,
         personalInfoItems,
+        isInquiryLetter: isInquiry,
+        openingParagraph,
+        legalCitation1,
+        legalCitation2,
+        closingParagraph,
+        roundReference,
       },
     });
   }
@@ -117,3 +172,5 @@ export type {
   AffidavitPersonalInfoItem,
   AffidavitClient,
 } from "./render-affidavit.ts";
+export { FCRA_LANGUAGE, pickRandom } from "./fcra-language.ts";
+export type { ExternalLetterType, InternalLetterType } from "./fcra-language.ts";

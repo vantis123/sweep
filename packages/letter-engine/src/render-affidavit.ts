@@ -24,14 +24,16 @@ export interface AffidavitClient {
   cityStateZip: string;
   dob: string;
   ssnLast4: string;
+  ssn?: string;
 }
 
 export interface AffidavitItem {
   creditor: string;
   detail: string;
-  /** Retained for back-compat. Not rendered per-item anymore; the shared
-   *  reason on the parent AffidavitInput is what gets shown to the bureau. */
   reasonText?: string;
+  accountNumber?: string;
+  balance?: number | null;
+  date?: string;
 }
 
 export interface AffidavitPersonalInfoItem {
@@ -46,10 +48,19 @@ export interface AffidavitInput {
   date: string;
   items: AffidavitItem[];
   personalInfoItems: AffidavitPersonalInfoItem[];
-  /** One reason that applies to every account in `items`. If omitted, we
-   *  fall back to the first item's `reasonText` for back-compat. */
   sharedReason?: string;
+  isInquiryLetter?: boolean;
+  openingParagraph?: string;
+  legalCitation1?: string;
+  legalCitation2?: string;
+  closingParagraph?: string;
+  roundReference?: string;
 }
+
+Handlebars.registerHelper("formatBalance", function (val: number | null | undefined) {
+  if (val === null || val === undefined) return "";
+  return "$" + Number(val).toLocaleString();
+});
 
 export async function renderAffidavitHtml(input: AffidavitInput): Promise<string> {
   const tpl = await loadTemplate();

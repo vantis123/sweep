@@ -17,6 +17,9 @@ export interface DisputableItem {
   creditor: string;
   category: AccountCategory | string;
   detail: string;
+  accountNumber?: string;
+  balance?: number | null;
+  date?: string;
 }
 
 const LATE_CATEGORIES: ReadonlySet<AccountCategory> = new Set<AccountCategory>([
@@ -220,6 +223,9 @@ export function listDisputables(report: CreditReport): DisputableItem[] {
         ]
           .filter((s) => s && s.length > 0)
           .join(" · "),
+        accountNumber: detail.accountNumber,
+        balance: detail.balance,
+        date: detail.dateOpened,
       });
     }
   });
@@ -234,6 +240,7 @@ export function listDisputables(report: CreditReport): DisputableItem[] {
       creditor: inquiry.creditor,
       category: "Hard Inquiry",
       detail: inquiry.date ? `Hard inquiry · ${inquiry.date}` : "Hard inquiry",
+      date: inquiry.date,
     });
   });
 

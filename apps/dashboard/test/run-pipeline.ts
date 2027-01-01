@@ -24,8 +24,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { parseFSNAny, parseIIQ } from "@sweep/parsers";
-import { captureFSN, captureIIQ } from "@sweep/playwright-flows";
+import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, type PositionedItem } from "@sweep/parsers";
+import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
   PERSONAL_INFO_DISPUTE_REASONS,
@@ -74,7 +74,7 @@ function detectNoActiveReport(text: string): string | null {
 }
 
 async function main() {
-  const platform = (process.env.PLATFORM || "iiq").toLowerCase() as "fsn" | "iiq";
+  const platform = (process.env.PLATFORM || "iiq").toLowerCase() as "fsn" | "iiq" | "smartcredit";
   const username = process.env.SWEEP_USERNAME;
   const password = process.env.SWEEP_PASSWORD;
   const last4 = process.env.LAST4;
@@ -109,7 +109,7 @@ async function main() {
   console.log(`  letters:    ${outDir}`);
 
   step(1, "Capture (Playwright login + report pull)");
-  const captureFn = platform === "fsn" ? captureFSN : captureIIQ;
+  const captureFn = platform === "smartcredit" ? captureSmartCredit : platform === "fsn" ? captureFSN : captureIIQ;
   const t0 = Date.now();
   const cap = await captureFn({
     username,
@@ -145,7 +145,11 @@ async function main() {
   console.log(`     ✓ Looks like a real report — proceeding to parse`);
 
   step(3, "Parse");
-  const report = platform === "iiq" ? parseIIQ(cap.text) : parseFSNAny(cap.text);
+  let posItems: PositionedItem[] | undefined;
+  if (platform !== "iiq" && platform !== "smartcredit" && cap.pdfPath && isFSNPdfFormat(cap.text)) {
+    try { posItems = await extractPdfPositionedItems(cap.pdfPath); } catch { /* fall back to text */ }
+  }
+  const report = platform === "smartcredit" ? parseSmartCredit(cap.text) : platform === "iiq" ? parseIIQ(cap.text) : parseFSNAny(cap.text, posItems);
   console.log(`     scores:       equifax=${report.scores.equifax} · experian=${report.scores.experian} · transunion=${report.scores.transunion}`);
   console.log(`     accounts:     ${report.accounts.length}`);
   console.log(`     inquiries:    ${report.inquiries.length}`);

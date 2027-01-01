@@ -60,3 +60,41 @@ export async function findVisible(page: Page, selectors: string[]): Promise<stri
   }
   return null;
 }
+
+const REPORT_SIGNALS = [
+  /Score\s*:\s*\d{3}/i,
+  /Account\s*#/i,
+  /Payment\s*Status/i,
+  /Account\s*Status/i,
+  /Creditor/i,
+  /TransUnion|Experian|Equifax/i,
+];
+
+export function hasReportSignal(text: string): boolean {
+  return REPORT_SIGNALS.filter((r) => r.test(text)).length >= 3;
+}
+
+const BLOCK_PATTERNS = [
+  /automated access/i,
+  /too many requests/i,
+  /access denied/i,
+  /captcha/i,
+  /rate limit/i,
+  /please try again later/i,
+  /your account has been locked/i,
+];
+
+export function detectBlockText(text: string): string | null {
+  for (const p of BLOCK_PATTERNS) {
+    const m = text.match(p);
+    if (m) return m[0];
+  }
+  return null;
+}
+
+export class BlockedError extends Error {
+  constructor(reason: string) {
+    super(`Blocked: ${reason}`);
+    this.name = "BlockedError";
+  }
+}

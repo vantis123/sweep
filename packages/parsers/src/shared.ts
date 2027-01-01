@@ -5,7 +5,7 @@
  * "$1,502.00$1,001.00$1,001.00" need to be split into 3 per-bureau values.
  */
 
-import type { AccountCategory, Bureau, BureauAccountDetail } from "./types.ts";
+import type { AccountCategory, Bureau, BureauAccountDetail, Platform } from "./types.ts";
 
 /** Split a numeric string of length 3*n into 3 equal chunks of length n. */
 export function split3Equal(s: string | null | undefined, partLen: number): [string, string, string] | null {
@@ -120,6 +120,11 @@ export function categorizeBureau(detail: BureauAccountDetail): AccountCategory {
   // Try paymentStatus first — most explicit
   if (detail.paymentStatus) {
     const cat = categorizeFromStatus(detail.paymentStatus);
+    if (cat !== "unknown" && cat !== "current") return cat;
+    // "Current" payment status with "Closed" account status → closed
+    if (cat === "current" && detail.accountStatus && /^closed$/i.test(detail.accountStatus.trim())) {
+      return "closed";
+    }
     if (cat !== "unknown") return cat;
   }
   if (detail.accountStatus) {
@@ -138,4 +143,131 @@ export function categorizeBureau(detail: BureauAccountDetail): AccountCategory {
   if (detail.accountCondition?.toUpperCase() === "CLOSED") return "closed";
   if (detail.accountCondition?.toUpperCase() === "OPEN") return "current";
   return "unknown";
+}
+
+const SUFFIXES = new Set(["JR", "SR", "II", "III", "IV", "V"]);
+const SURNAME_PARTICLES = ["DE LA", "VAN DER", "DE", "DEL", "LA", "VAN", "VON", "DA", "DI", "DOS", "DU", "ST"];
+
+function isMiddleInitial(token: string): boolean {
+  const t = token.replace(/\.$/, "");
+  return t.length === 1 && /^[A-Za-z]$/.test(t);
+}
+
+/**
+ * Normalize a name from a credit report based on the platform.
+ * MFSN (platform "fsn") personal-info names are "LAST [MIDDLE] FIRST" — reorder to First Middle Last.
+ * Handles: single-letter middle initials, suffixes (JR/SR/II/III/IV/V),
+ * surname particles (DE, DEL, DE LA, LA, VAN, VON, DA, DI, DOS, DU, ST).
+ * SmartCredit / IIQ names are already first-last — just title-case.
+ */
+export function normalizeReportName(raw: string, platform: Platform): string {
+  if (!raw) return raw;
+  const trimmed = raw.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 2) {
+    return titleCase(trimmed);
+  }
+
+  if (platform === "fsn") {
+    const upper = parts.map((p) => p.toUpperCase());
+
+    const suffixes: string[] = [];
+    while (upper.length > 2 && SUFFIXES.has(upper[upper.length - 1]!)) {
+      suffixes.unshift(parts.pop()!);
+      upper.pop();
+    }
+
+    let surnameLen = 1;
+    for (const particle of SURNAME_PARTICLES) {
+      const pParts = particle.split(" ");
+      if (pParts.length > upper.length - 1) continue;
+      if (pParts.every((pp, i) => upper[i] === pp)) {
+        surnameLen = pParts.length + 1;
+        break;
+      }
+    }
+
+    if (surnameLen >= parts.length) {
+      return [...parts, ...suffixes].map(titleCase).join(" ");
+    }
+
+    const surname = parts.slice(0, surnameLen);
+    const rest = parts.slice(surnameLen);
+
+    const middles: string[] = [];
+    const firsts: string[] = [];
+    for (const token of rest) {
+      if (isMiddleInitial(token)) {
+        middles.push(token);
+      } else {
+        firsts.push(token);
+      }
+    }
+
+    const reordered = [...firsts, ...middles, ...surname, ...suffixes];
+    return reordered.map(titleCase).join(" ");
+  }
+
+  return parts.map(titleCase).join(" ");
+}
+
+function titleCase(word: string): string {
+  if (!word) return word;
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+/**
+ * Title-case a client-supplied name, preserving hyphens and apostrophes.
+ * "GARCIA-LOPEZ" → "Garcia-Lopez", "O'BRIEN" → "O'Brien", "MARY JANE" → "Mary Jane".
+ */
+export function titleCaseClientName(raw: string): string {
+  if (!raw) return raw;
+  return raw.trim().split(/\s+/).map(word =>
+    word.split("-").map(seg =>
+      seg.split("'").map(part =>
+        part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+      ).join("'")
+    ).join("-")
+  ).join(" ");
+}
+
+/**
+ * Compare two name strings, treating a spelled-out middle name and its initial
+ * (or a missing middle) as equivalent. Used to decide whether a name from a
+ * report's personal-info section matches the header name.
+ */
+export function namesMatchLoosely(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const na = normalizeForCompare(a);
+  const nb = normalizeForCompare(b);
+  if (na === nb) return true;
+  const pa = a.toUpperCase().split(/\s+/).filter(Boolean);
+  const pb = b.toUpperCase().split(/\s+/).filter(Boolean);
+  if (pa.length === 0 || pb.length === 0) return false;
+  const first = pa[0] === pb[0];
+  const last = pa[pa.length - 1] === pb[pb.length - 1];
+  if (!first || !last) return false;
+  if (pa.length <= 2 || pb.length <= 2) return true;
+  const midA = pa.slice(1, -1);
+  const midB = pb.slice(1, -1);
+  const shorter = midA.length <= midB.length ? midA : midB;
+  const longer = midA.length <= midB.length ? midB : midA;
+  return shorter.every((s) =>
+    longer.some((l) => l === s || (s.length === 1 && l.startsWith(s)) || (l.length === 1 && s.startsWith(l)))
+  );
+}
+
+/** Format a 9-digit ZIP as 12345-6789; leave 5-digit and other values untouched. */
+export function formatZip(s: string): string {
+  return s.replace(/\b(\d{5})(\d{4})\b/g, "$1-$2");
+}
+
+/**
+ * Normalize a string for comparison: uppercase, strip non-alphanumeric, collapse spaces, ZIP to 5 digits.
+ */
+export function normalizeForCompare(s: string): string {
+  return s
+    .toUpperCase()
+    .replace(/\b(\d{5})\d{4}\b/g, "$1")
+    .replace(/[^A-Z0-9]/g, "");
 }
