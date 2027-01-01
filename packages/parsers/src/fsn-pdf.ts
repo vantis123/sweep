@@ -607,16 +607,34 @@ function extractPersonalInfo(lines: string[], report: CreditReport): void {
 }
 
 const PI_HORIZ_RE: [RegExp, PIField][] = [
-  [/^Name\s{2,}(.+)$/i, "name"],
-  [/^Social Security Number\s{2,}(.+)$/i, "ssnLast4"],
-  [/^SSN\s{2,}(.+)$/i, "ssnLast4"],
-  [/^Date Of Birth\s{2,}(.+)$/i, "birthYear"],
-  [/^Date of Birth\s{2,}(.+)$/i, "birthYear"],
-  [/^DOB\s{2,}(.+)$/i, "birthYear"],
-  [/^(?:Current )?Address\s{2,}(.+)$/i, "currentAddress"],
-  [/^Employer\s{2,}(.+)$/i, "employer"],
-  [/^Phone\s{2,}(.+)$/i, "phone"],
+  [/^Name\s+(.+)$/i, "name"],
+  [/^Social Security Number\s+(.+)$/i, "ssnLast4"],
+  [/^SSN\s+(.+)$/i, "ssnLast4"],
+  [/^Date Of Birth\s+(.+)$/i, "birthYear"],
+  [/^Date of Birth\s+(.+)$/i, "birthYear"],
+  [/^DOB\s+(.+)$/i, "birthYear"],
+  [/^(?:Current )?Address\s+(.+)$/i, "currentAddress"],
+  [/^Employer\s+(.+)$/i, "employer"],
+  [/^Phone\s+(.+)$/i, "phone"],
 ];
+
+function splitPIValues(rest: string, field: PIField): string[] {
+  const bySpaces = rest.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+  if (bySpaces.length >= 3) return bySpaces;
+
+  if (field === "ssnLast4") {
+    const m = rest.match(/(?:x{3,}\s*\d{4}|\*{3}[-*]*\d{4}|N\/A)/gi);
+    if (m && m.length >= 3) return m.map(s => s.trim());
+  }
+  if (field === "birthYear") {
+    const m = rest.match(/(?:[A-Z][a-z]{2,8}\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}|N\/A|-+)/gi);
+    if (m && m.length >= 3) return m.map(s => s.trim());
+  }
+
+  return [rest];
+}
+
+const PI_STOP_RE = /^(Status|Date Reported|Information Reported|Formerly|Equifax\s+Experian)/i;
 
 function extractPersonalInfoHorizontal(
   lines: string[], start: number, end: number, report: CreditReport
@@ -626,13 +644,16 @@ function extractPersonalInfoHorizontal(
   for (let i = start; i < end; i++) {
     const line = (lines[i] ?? "").trim();
     if (!line) continue;
+    if (/Three Bureau Credit Report/i.test(line)) continue;
 
+    let matched = false;
     for (const [re, field] of PI_HORIZ_RE) {
       const m = line.match(re);
       if (!m) continue;
+      matched = true;
       const rest = m[1]!.trim();
       if (!rest) break;
-      const parts = rest.split(/\s{2,}/).map(s => s.trim()).filter(Boolean);
+      const parts = splitPIValues(rest, field);
       if (parts.length >= 3) {
         info[field] = {
           equifax: parts[0]!,
@@ -645,6 +666,30 @@ function extractPersonalInfoHorizontal(
           experian: parts[0]!,
           transunion: parts[0]!,
         };
+      }
+
+      if (field === "currentAddress") {
+        const addrParts: string[] = [];
+        let j = i + 1;
+        for (; j < end; j++) {
+          const nl = (lines[j] ?? "").trim();
+          if (!nl) continue;
+          if (PI_HORIZ_RE.some(([r]) => r.test(nl))) break;
+          if (PI_STOP_RE.test(nl)) break;
+          if (/Three Bureau Credit Report/i.test(nl)) break;
+          const cleaned = nl.replace(/\bN\/A\b/g, "").trim();
+          if (cleaned) addrParts.push(cleaned);
+        }
+        if (addrParts.length > 0 && info.currentAddress) {
+          const cont = addrParts.join(" ");
+          for (const b of ["equifax", "experian", "transunion"] as const) {
+            const v = info.currentAddress[b];
+            if (v && v !== "N/A") {
+              info.currentAddress[b] = v + ", " + cont;
+            }
+          }
+        }
+        i = j - 1;
       }
       break;
     }
@@ -729,6 +774,19 @@ function extractInquiries(lines: string[], report: CreditReport): void {
       softEnd = hardIdx;
     } else if (hardIdx >= 0 && hardIdx < softIdx) {
       softEnd = end;
+      for (let i = softIdx + 1; i < end; i++) {
+        const line = (lines[i] ?? "").trim();
+        if (/^Date\s+Company\s+Address$/i.test(line)) {
+          let hasBureauBetween = false;
+          for (let j = softIdx + 1; j < i; j++) {
+            if (BUREAU_NAME_RE.test((lines[j] ?? "").trim())) {
+              hasBureauBetween = true;
+              break;
+            }
+          }
+          if (!hasBureauBetween) { softEnd = i; break; }
+        }
+      }
     } else {
       softEnd = softIdx + 1;
       for (let i = softIdx + 1; i < end; i++) {
@@ -742,17 +800,27 @@ function extractInquiries(lines: string[], report: CreditReport): void {
     for (let i = softIdx; i < softEnd; i++) softLines.add(i);
   }
 
+  const bureauOrder: Bureau[] = [];
+  for (let i = start; i < end; i++) {
+    if (softLines.has(i)) continue;
+    const line = (lines[i] ?? "").trim();
+    const bm = line.match(BUREAU_NAME_RE);
+    if (bm) bureauOrder.push(bm[1]!.toLowerCase() as Bureau);
+  }
+
+  let dcaCount = 0;
   let currentBureau: Bureau | null = null;
   for (let i = start; i < end; i++) {
     if (softLines.has(i)) continue;
     const line = (lines[i] ?? "").trim();
     if (!line) continue;
     if (/^(Hard|Soft)\s+Inquiries$/i.test(line)) continue;
-    if (/^Date\s+Company\s+Address$/i.test(line)) continue;
+    if (/Three Bureau Credit Report/i.test(line)) continue;
+    if (BUREAU_NAME_RE.test(line)) continue;
 
-    const bureauMatch = line.match(BUREAU_NAME_RE);
-    if (bureauMatch) {
-      currentBureau = bureauMatch[1]!.toLowerCase() as Bureau;
+    if (/^Date\s+Company\s+Address$/i.test(line)) {
+      currentBureau = bureauOrder[dcaCount] ?? null;
+      dcaCount++;
       continue;
     }
 

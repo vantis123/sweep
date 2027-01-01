@@ -292,6 +292,37 @@ assert(sfTu.length === 2, `soft-first: 2 TU inquiries (got ${sfTu.length})`);
 const sfSoft = sfReport.inquiries.filter(i => i.creditor.includes("Soft"));
 assert(sfSoft.length === 0, "soft-first: no soft inquiries leaked");
 
+// ── MFSN print skeleton (real layout with single-space PI) ──────
+
+console.log("\nMFSN print skeleton:");
+const skeletonText = readFileSync(
+  resolve(__dirname, "fixtures/mfsn-print-skeleton.txt"),
+  "utf-8",
+);
+assert(isFSNPdfFormat(skeletonText), "skeleton recognised as FSN format");
+const skReport = parseFSNPDF(skeletonText);
+
+console.log("\n  Skeleton inquiries:");
+const skHard = skReport.inquiries.filter(i => i.type === "hard");
+assert(skHard.length === 10, `10 hard inquiries total (got ${skHard.length})`);
+const skEq = skHard.filter(i => i.bureau === "equifax");
+assert(skEq.length === 3, `3 EQ inquiries (got ${skEq.length})`);
+const skEx = skHard.filter(i => i.bureau === "experian");
+assert(skEx.length === 4, `4 EX inquiries (got ${skEx.length})`);
+const skTu = skHard.filter(i => i.bureau === "transunion");
+assert(skTu.length === 3, `3 TU inquiries (got ${skTu.length})`);
+
+console.log("\n  Skeleton personal info:");
+assert(skReport.personalInfo.name !== undefined, `name parsed (got ${JSON.stringify(skReport.personalInfo.name)})`);
+assert(skReport.personalInfo.birthYear !== undefined, `DOB parsed (got ${JSON.stringify(skReport.personalInfo.birthYear)})`);
+assert(skReport.personalInfo.ssnLast4 !== undefined, `SSN parsed (got ${JSON.stringify(skReport.personalInfo.ssnLast4)})`);
+assert(skReport.personalInfo.birthYear?.equifax === "May 22, 1997", `EQ DOB = ${skReport.personalInfo.birthYear?.equifax}`);
+assert(skReport.personalInfo.ssnLast4?.equifax === "xxxxx 9999", `EQ SSN = ${skReport.personalInfo.ssnLast4?.equifax}`);
+
+console.log("\n  Skeleton address:");
+const skAddr = skReport.personalInfo.currentAddress?.equifax ?? "";
+assert(skAddr.length > 15, `EQ address includes city/zip (got "${skAddr}")`);
+
 // ── Summary ─────────────────────────────────────────────────────
 
 console.log(`\n${"=".repeat(50)}`);

@@ -382,6 +382,26 @@ function slug(name: string): string {
   );
 }
 
+const MONTH_MAP: Record<string, string> = {
+  January: "01", February: "02", March: "03", April: "04", May: "05",
+  June: "06", July: "07", August: "08", September: "09", October: "10",
+  November: "11", December: "12", Jan: "01", Feb: "02", Mar: "03",
+  Apr: "04", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10",
+  Nov: "11", Dec: "12",
+};
+
+function formatDOB(raw: string): string {
+  if (!raw || /^-+$/.test(raw)) return "";
+  const full = raw.match(/^([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s*(\d{4})$/);
+  if (full) {
+    const mm = MONTH_MAP[full[1]!] ?? "01";
+    return `${mm}/${full[2]!.padStart(2, "0")}/${full[3]!}`;
+  }
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw)) return raw;
+  if (/^\d{4}$/.test(raw)) return raw;
+  return raw;
+}
+
 function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): ClientInfo {
   const pi = report.personalInfo;
   const firstOf = (m?: Partial<Record<string, string>>): string =>
@@ -389,7 +409,6 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
   const ssn = firstOf(pi.ssnLast4 as Partial<Record<string, string>>);
   const name0 = firstOf(pi.name as Partial<Record<string, string>>) || name;
   const addr = firstOf(pi.currentAddress as Partial<Record<string, string>>);
-  // Address typically arrives as "123 Main St, City, ST 12345" — split on last comma.
   let address = addr;
   let cityStateZip = "";
   const lastComma = addr.lastIndexOf(",");
@@ -403,14 +422,13 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
       cityStateZip = addr.slice(lastComma + 1).trim();
     }
   }
-  // FSN reports 9-digit ZIPs concatenated (e.g. "FL 328215485") — keep only the 5-digit base.
   cityStateZip = cityStateZip.replace(/\b(\d{5})\d{4}\b/, "$1");
   const birthYear = firstOf(pi.birthYear as Partial<Record<string, string>>);
   return {
     fullName: name0,
     address,
     cityStateZip,
-    dob: birthYear ? `01/01/${birthYear}` : "",
+    dob: formatDOB(birthYear),
     ssnLast4: ssn,
   };
 }
