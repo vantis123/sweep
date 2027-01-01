@@ -453,7 +453,7 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
       cityStateZip = addr.slice(lastComma + 1).trim();
     }
   }
-  cityStateZip = cityStateZip.replace(/\b(\d{5})\d{4}\b/, "$1");
+  cityStateZip = cityStateZip.replace(/\b(\d{5})(\d{4})\b/, "$1-$2");
   const birthYear = firstOf(pi.birthYear as Partial<Record<string, string>>);
   return {
     fullName: name0,

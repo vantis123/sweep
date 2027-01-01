@@ -257,6 +257,11 @@ export function namesMatchLoosely(a: string, b: string): boolean {
   );
 }
 
+/** Format a 9-digit ZIP as 12345-6789; leave 5-digit and other values untouched. */
+export function formatZip(s: string): string {
+  return s.replace(/\b(\d{5})(\d{4})\b/g, "$1-$2");
+}
+
 /**
  * Normalize a string for comparison: uppercase, strip non-alphanumeric, collapse spaces, ZIP to 5 digits.
  */

@@ -339,6 +339,7 @@ function extractAccountTypeSummary(lines: string[], report: CreditReport): void 
 const HEADER_RE = /^(\d+)\.(\d+)\s+(.+?)(?:\s+\(([A-Z][A-Z0-9 \-\/]*?)\))?\s*$/;
 // TOC lines end with a bare page number; reject those.
 const TOC_TAIL_RE = /\s+\d{1,3}$/;
+const TOC_PAREN_TAIL_RE = /\)\s+\d{1,3}$/;
 
 function extractAccounts(lines: string[], report: CreditReport): void {
   type AccountHeader = {
@@ -351,8 +352,8 @@ function extractAccounts(lines: string[], report: CreditReport): void {
   const headers: AccountHeader[] = [];
   for (let i = 0; i < lines.length; i++) {
     const raw = (lines[i] ?? "").trim();
-    // Skip TOC entries — they have a trailing page number and no status parens
-    if (!raw.includes("(") && TOC_TAIL_RE.test(raw)) continue;
+    // Skip TOC entries — trailing page number, with or without status parens
+    if (TOC_TAIL_RE.test(raw) && (!raw.includes("(") || TOC_PAREN_TAIL_RE.test(raw))) continue;
     const m = raw.match(HEADER_RE);
     if (!m) continue;
     headers.push({
