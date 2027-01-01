@@ -630,6 +630,29 @@ function splitPIValues(rest: string, field: PIField): string[] {
     const m = rest.match(/(?:[A-Z][a-z]{2,8}\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}|N\/A|-+)/gi);
     if (m && m.length >= 3) return m.map(s => s.trim());
   }
+  if (field === "currentAddress") {
+    const zipMatches = [...rest.matchAll(/[A-Z]{2}\s+\d{5}/g)];
+    if (zipMatches.length >= 3) {
+      const parts: string[] = [];
+      let cursor = 0;
+      for (let z = 0; z < 3; z++) {
+        const zm = zipMatches[z]!;
+        const segEnd = zm.index! + zm[0].length;
+        parts.push(rest.slice(cursor, segEnd).trim());
+        cursor = segEnd;
+      }
+      if (parts.every(p => p.length > 0)) return parts;
+    }
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length >= 6) {
+      const third = Math.ceil(words.length / 3);
+      return [
+        words.slice(0, third).join(" "),
+        words.slice(third, third * 2).join(" "),
+        words.slice(third * 2).join(" "),
+      ];
+    }
+  }
   if (field === "name") {
     const words = rest.split(/\s+/).filter(Boolean);
     if (words.length >= 6) {

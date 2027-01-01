@@ -292,16 +292,30 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
         const values = readValues(i + 1, 6);
         const hasZip = (s: string) => /\d{5}/.test(s);
         const isPlaceholder = (s: string) => s.length <= 2 || /^[—–\-]+$/.test(s);
-        const anyZipPair = values.length >= 6 && (hasZip(values[1]!) || hasZip(values[3]!) || hasZip(values[5]!));
-        if (values.length >= 6 && anyZipPair) {
+        const anyZip = values.some(hasZip);
+        if (values.length >= 4 && anyZip) {
           const result: Partial<Record<Bureau, string>> = {};
-          const pairs: [Bureau, string, string][] = [
-            [BUREAU_ORDER[0]!, values[0]!, values[1]!],
-            [BUREAU_ORDER[1]!, values[2]!, values[3]!],
-            [BUREAU_ORDER[2]!, values[4]!, values[5]!],
-          ];
-          for (const [bureau, street, zip] of pairs) {
-            result[bureau] = (isPlaceholder(street) || isPlaceholder(zip)) ? "" : street + ", " + zip;
+          let pos = 0;
+          for (const bureau of BUREAU_ORDER) {
+            if (pos >= values.length) break;
+            const cur = values[pos]!;
+            if (isPlaceholder(cur)) {
+              result[bureau] = "";
+              pos++;
+              if (pos < values.length && isPlaceholder(values[pos]!)) pos++;
+            } else {
+              const next = pos + 1 < values.length ? values[pos + 1]! : "";
+              if (next && hasZip(next)) {
+                result[bureau] = cur + ", " + next;
+                pos += 2;
+              } else if (hasZip(cur)) {
+                result[bureau] = cur;
+                pos++;
+              } else {
+                result[bureau] = cur;
+                pos++;
+              }
+            }
           }
           const filled = BUREAU_ORDER.map(b => result[b]).filter(v => v !== undefined && v !== "");
           if (filled.length > 0 && filled.length < 3) {
@@ -314,13 +328,6 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
               if (!result[b]) result[b] = best;
             }
           }
-          info.currentAddress = result;
-        } else if (values.length >= 4 && hasZip(values[1]!)) {
-          const result: Partial<Record<Bureau, string>> = {};
-          result[BUREAU_ORDER[0]!] = values[0]! + ", " + values[1]!;
-          result[BUREAU_ORDER[1]!] = values.length >= 4 ? values[2]! + ", " + values[3]! : values[2]!;
-          if (values.length >= 6) result[BUREAU_ORDER[2]!] = values[4]! + ", " + values[5]!;
-          else if (values.length >= 5) result[BUREAU_ORDER[2]!] = values[4]!;
           info.currentAddress = result;
         } else {
           const mapped = toPerBureau(values);

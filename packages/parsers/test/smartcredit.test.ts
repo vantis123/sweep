@@ -235,6 +235,62 @@ assert(report.summary.transunion.averageAgeMonths !== undefined, "TU averageAgeM
 assert(report.summary.transunion.averageAgeMonths! > 0, `TU averageAgeMonths > 0 (got ${report.summary.transunion.averageAgeMonths})`);
 assert(report.summary.equifax.averageAgeMonths !== undefined, "EQ averageAgeMonths computed");
 
+// ── 5-line address block: one bureau is a single dash placeholder ──
+console.log("\nAddress: 5-line block (TU 2 lines, EX dash, EQ 2 lines):");
+const fiveLineFixture = [
+  "Credit Monitoring",
+  "3 Bureau Credit Report",
+  "TransUnion® Experian® Equifax®",
+  "745 731 718",
+  "",
+  "Personal Information",
+  "",
+  "Name",
+  "",
+  "TEST USER",
+  "—",
+  "TEST USER",
+  "",
+  "Date of Birth",
+  "",
+  "01/15/1990",
+  "—",
+  "01/15/1990",
+  "",
+  "Current Address",
+  "",
+  "123 MAIN ST",
+  "DALLAS TX 75201",
+  "—",
+  "456 OAK AVE",
+  "PLANO TX 75024",
+  "",
+  "Account History",
+].join("\n");
+
+const fiveReport = parseSmartCredit(fiveLineFixture);
+assert(fiveReport.personalInfo.currentAddress?.transunion === "123 MAIN ST, DALLAS TX 75201",
+  `5-line: TU addr = ${fiveReport.personalInfo.currentAddress?.transunion}`);
+assert(fiveReport.personalInfo.currentAddress?.equifax === "456 OAK AVE, PLANO TX 75024",
+  `5-line: EQ addr = ${fiveReport.personalInfo.currentAddress?.equifax}`);
+const fiveExAddr = fiveReport.personalInfo.currentAddress?.experian ?? "";
+assert(fiveExAddr !== "" && fiveExAddr !== "—",
+  `5-line: EX addr filled by fallback, not dash (got "${fiveExAddr}")`);
+assert(!/OAK AVE/.test(fiveExAddr) || /456 OAK AVE/.test(fiveExAddr),
+  `5-line: EX addr is not EQ's street misattributed`);
+for (const b of ["transunion", "experian", "equifax"] as const) {
+  const addr = fiveReport.personalInfo.currentAddress?.[b] ?? "";
+  assert(addr.length > 5, `5-line: ${b} addr non-empty after fallback (got "${addr}")`);
+}
+assert(fiveReport.personalInfo.name?.transunion === "TEST USER",
+  `5-line: TU name = ${fiveReport.personalInfo.name?.transunion}`);
+assert(fiveReport.personalInfo.name?.experian === "—",
+  `5-line: EX name = dash placeholder (got "${fiveReport.personalInfo.name?.experian}")`);
+assert(fiveReport.personalInfo.name?.equifax === "TEST USER",
+  `5-line: EQ name = ${fiveReport.personalInfo.name?.equifax}`);
+assert(fiveReport.personalInfo.birthYear?.experian === "—",
+  `5-line: EX DOB = dash placeholder (got "${fiveReport.personalInfo.birthYear?.experian}")`);
+
 // ── Final ──
 console.log(`\n══════════════════════════════════`);
 console.log(`  Passed: ${passed}`);
