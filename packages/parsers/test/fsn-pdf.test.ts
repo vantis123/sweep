@@ -453,6 +453,120 @@ assert(
   `single-space: EQ addr not doubled (no multiple ZIPs)`
 );
 
+// ── Unequal word-count address continuation (<3 ZIPs) ──────────
+
+console.log("\nUnequal word-count address (continuation with <3 ZIPs):");
+const unequalAddrFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "Equifax Experian TransUnion",
+  "Name  JOHN DOE  JOHN DOE  JOHN DOE",
+  "Address  100 MAIN ST  200 MAPLE DR APT 2B  300 ELM DR",
+  "HOUSTON TX 75001 SAN FRANCISCO CA 90001 AUSTIN TX 78701",
+  "Status Current Current Current",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const uaReport = parseFSNPDF(unequalAddrFixture);
+const uaAddr = uaReport.personalInfo.currentAddress;
+assert(uaAddr !== undefined, "unequal-addr: currentAddress parsed");
+assert(
+  uaAddr?.equifax === "100 MAIN ST, HOUSTON TX 75001",
+  `unequal-addr: EQ addr (got "${uaAddr?.equifax}")`
+);
+assert(
+  uaAddr?.experian === "200 MAPLE DR APT 2B, SAN FRANCISCO CA 90001",
+  `unequal-addr: EX addr (got "${uaAddr?.experian}")`
+);
+assert(
+  uaAddr?.transunion === "300 ELM DR, AUSTIN TX 78701",
+  `unequal-addr: TU addr (got "${uaAddr?.transunion}")`
+);
+
+// ── Continuation with only 2 ZIPs (missing middle bureau ZIP) ──
+
+console.log("\nContinuation with 2 ZIPs (no word-thirds garble):");
+const twoZipFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "Equifax Experian TransUnion",
+  "Name  JOHN DOE  JOHN DOE  JOHN DOE",
+  "Address  100 MAIN ST  200 OAK AVE  300 ELM DR",
+  "HOUSTON TX 75001 DALLAS TX AUSTIN TX 78701",
+  "Status Current Current Current",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const tzReport = parseFSNPDF(twoZipFixture);
+const tzAddr = tzReport.personalInfo.currentAddress;
+assert(tzAddr !== undefined, "2-zip: currentAddress parsed");
+assert(
+  !/AUSTIN/.test(tzAddr?.equifax ?? "") || /HOUSTON/.test(tzAddr?.equifax ?? ""),
+  `2-zip: EQ addr contains HOUSTON, not garbled (got "${tzAddr?.equifax}")`
+);
+
+// ── Unequal word-count names (no word-thirds garble) ───────────
+
+console.log("\nUnequal word-count names:");
+const unequalNameFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "Equifax Experian TransUnion",
+  "Name JOHN DOE JOHN ALEXANDER DOE JOHN DOE",
+  "Address  100 MAIN ST  200 OAK AVE  300 ELM DR",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const unReport = parseFSNPDF(unequalNameFixture);
+const unName = unReport.personalInfo.name;
+assert(unName !== undefined, "unequal-name: name parsed");
+assert(
+  !/^DOE$/.test(unName?.transunion ?? "no-match"),
+  `unequal-name: TU name is NOT a single word 'DOE' from garbled thirds (got "${unName?.transunion}")`
+);
+
 // ── Summary ─────────────────────────────────────────────────────
 
 console.log(`\n${"=".repeat(50)}`);

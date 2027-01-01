@@ -643,26 +643,33 @@ function splitPIValues(rest: string, field: PIField): string[] {
       }
       if (parts.every(p => p.length > 0)) return parts;
     }
-    const words = rest.split(/\s+/).filter(Boolean);
-    if (words.length >= 6) {
-      const third = Math.ceil(words.length / 3);
-      return [
-        words.slice(0, third).join(" "),
-        words.slice(third, third * 2).join(" "),
-        words.slice(third * 2).join(" "),
-      ];
+    // Word-thirds only for street-only lines (no ZIP codes present).
+    // Lines with 1-2 ZIPs get garbled by equal-thirds — return as-is.
+    if (!/\d{5}/.test(rest)) {
+      const words = rest.split(/\s+/).filter(Boolean);
+      if (words.length >= 6) {
+        const third = Math.ceil(words.length / 3);
+        return [
+          words.slice(0, third).join(" "),
+          words.slice(third, third * 2).join(" "),
+          words.slice(third * 2).join(" "),
+        ];
+      }
     }
+    return [rest];
   }
   if (field === "name") {
     const words = rest.split(/\s+/).filter(Boolean);
     if (words.length >= 6) {
       const third = Math.ceil(words.length / 3);
-      return [
-        words.slice(0, third).join(" "),
-        words.slice(third, third * 2).join(" "),
-        words.slice(third * 2).join(" "),
-      ];
+      const seg1 = words.slice(0, third).join(" ");
+      const seg2 = words.slice(third, third * 2).join(" ");
+      const seg3 = words.slice(third * 2).join(" ");
+      if (seg1 === seg2 || seg2 === seg3 || seg1 === seg3) {
+        return [seg1, seg2, seg3];
+      }
     }
+    return [rest];
   }
 
   return [rest];
