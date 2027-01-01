@@ -662,6 +662,7 @@ function extractPersonalInfoHorizontal(
       const m = line.match(re);
       if (!m) continue;
       matched = true;
+      if (field === "currentAddress" && info.currentAddress) break;
       const rest = m[1]!.trim();
       if (!rest) break;
       const parts = splitPIValues(rest, field);
@@ -680,7 +681,7 @@ function extractPersonalInfoHorizontal(
       }
 
       if (field === "currentAddress") {
-        const addrParts: string[] = [];
+        const contBureau: [string[], string[], string[]] = [[], [], []];
         let j = i + 1;
         for (; j < end; j++) {
           const nl = (lines[j] ?? "").trim();
@@ -689,13 +690,23 @@ function extractPersonalInfoHorizontal(
           if (PI_STOP_RE.test(nl)) break;
           if (/Three Bureau Credit Report/i.test(nl)) break;
           const cleaned = nl.replace(/\bN\/A\b/g, "").trim();
-          if (cleaned) addrParts.push(cleaned);
+          if (!cleaned) continue;
+          const split = splitPIValues(cleaned, "currentAddress");
+          if (split.length >= 3) {
+            contBureau[0].push(split[0]!);
+            contBureau[1].push(split[1]!);
+            contBureau[2].push(split[2]!);
+          } else {
+            for (const arr of contBureau) arr.push(cleaned);
+          }
         }
-        if (addrParts.length > 0 && info.currentAddress) {
-          const cont = addrParts.join(" ");
-          for (const b of ["equifax", "experian", "transunion"] as const) {
+        if (info.currentAddress) {
+          const bureaus = ["equifax", "experian", "transunion"] as const;
+          for (let bi = 0; bi < 3; bi++) {
+            const b = bureaus[bi];
             const v = info.currentAddress[b];
-            if (v && v !== "N/A") {
+            const cont = contBureau[bi].join(", ");
+            if (v && v !== "N/A" && cont) {
               info.currentAddress[b] = v + ", " + cont;
             }
           }
