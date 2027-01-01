@@ -71,6 +71,9 @@
   .enclosed li { margin-bottom: 4pt; }
   .closing { margin: 12pt 0; text-align: justify; }
   .longform { margin: 12pt 0; text-align: justify; }
+  .closing-and-signature {
+    page-break-inside: avoid;
+  }
   .sign-off { margin-top: 28pt; }
   .signature-line {
     margin-top: 36pt;
@@ -168,6 +171,7 @@
   </ul>
 </div>
 
+<div class="closing-and-signature">
 <div class="closing">
   I appreciate your prompt attention to this matter, and await your reply.
 </div>
@@ -179,6 +183,7 @@
 <div class="sign-off">Sincerely,</div>
 <div class="signature-line"></div>
 <div class="signature-name">{{client.fullName}}</div>
+</div>
 
 </body>
 </html>
