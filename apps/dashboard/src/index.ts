@@ -22,6 +22,7 @@ import {
   listIIQPdfDisputes,
   isFSNPdfFormat,
   extractPdfPositionedItems,
+  normalizeReportName,
   type PositionedItem,
 } from "@sweep/parsers";
 import { readFile } from "node:fs/promises";
@@ -409,20 +410,8 @@ function formatDOB(raw: string): string {
   return raw;
 }
 
-function normalizeNameOrder(raw: string): string {
-  if (!raw) return raw;
-  const trimmed = raw.trim();
-  const parts = trimmed.split(/\s+/);
-  if (parts.length < 2) return trimmed;
-  const isAllCaps = trimmed === trimmed.toUpperCase();
-  if (isAllCaps && parts.length >= 2) {
-    const [last, ...rest] = parts;
-    const reordered = [...rest, last!];
-    return reordered
-      .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
-      .join(" ");
-  }
-  return trimmed;
+function normalizeNameOrder(raw: string, platform: string): string {
+  return normalizeReportName(raw, platform as any);
 }
 
 function normalizeSsnLast4(raw: string): string {
@@ -438,7 +427,7 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
   const rawSsn = firstOf(pi.ssnLast4 as Partial<Record<string, string>>);
   const ssn = normalizeSsnLast4(rawSsn);
   const rawName = firstOf(pi.name as Partial<Record<string, string>>) || name;
-  const name0 = normalizeNameOrder(rawName);
+  const name0 = normalizeNameOrder(rawName, report.platform);
   const addr = firstOf(pi.currentAddress as Partial<Record<string, string>>);
   let address = addr;
   let cityStateZip = "";

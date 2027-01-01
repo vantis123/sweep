@@ -364,21 +364,19 @@ function extractAccounts(lines: string[], report: CreditReport): void {
     });
   }
 
-  // Group by section.idx — keep the LAST one (the detail block, not the TOC).
-  const lastByKey = new Map<string, AccountHeader>();
-  for (const h of headers) {
-    const key = `${h.section}.${h.idx}`;
-    lastByKey.set(key, h);
-  }
+  // Sort all headers by position in the file so blocks don't overlap
+  headers.sort((a, b) => a.line - b.line);
 
-  // Sort by section then idx so output order matches the report
-  const detailHeaders = Array.from(lastByKey.values()).sort((a, b) =>
-    a.section === b.section ? a.idx - b.idx : a.section - b.section
-  );
-
-  for (let h = 0; h < detailHeaders.length; h++) {
-    const header = detailHeaders[h]!;
-    const next = detailHeaders[h + 1];
+  // Parse every block, then content-dedupe afterward
+  type ParsedEntry = {
+    header: AccountHeader;
+    account: Account;
+    bureaus: Partial<Record<Bureau, BureauAccountDetail>>;
+  };
+  const parsed: ParsedEntry[] = [];
+  for (let h = 0; h < headers.length; h++) {
+    const header = headers[h]!;
+    const next = headers[h + 1];
     const blockEnd = next?.line ?? lines.length;
     const block = lines.slice(header.line + 1, blockEnd);
 
@@ -391,12 +389,35 @@ function extractAccounts(lines: string[], report: CreditReport): void {
     const isNeg = isCollectionsSection || isHeaderNegative || blockNegative;
     const category = pickCategory(header.statusToken, blockNegative, isCollectionsSection);
 
-    report.accounts.push({
-      creditor: header.creditor,
-      category,
-      isNegative: isNeg,
+    parsed.push({
+      header,
+      account: { creditor: header.creditor, category, isNegative: isNeg, bureaus: detail.bureaus },
       bureaus: detail.bureaus,
     });
+  }
+
+  // Content-based dedupe: collapse only when creditor + account# + dateOpened + balance + status + bureaus ALL match
+  function accountFingerprint(e: ParsedEntry): string {
+    const parts: string[] = [e.header.creditor.toUpperCase()];
+    for (const b of BUREAUS) {
+      const d = e.bureaus[b];
+      if (!d) { parts.push("-"); continue; }
+      parts.push([
+        d.accountNumber ?? "",
+        d.dateOpened ?? "",
+        String(d.balance ?? ""),
+        d.accountStatus ?? "",
+      ].join("|"));
+    }
+    return parts.join("||");
+  }
+
+  const seen = new Set<string>();
+  for (const entry of parsed) {
+    const fp = accountFingerprint(entry);
+    if (seen.has(fp)) continue;
+    seen.add(fp);
+    report.accounts.push(entry.account);
   }
 }
 

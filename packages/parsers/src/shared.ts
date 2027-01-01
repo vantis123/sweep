@@ -5,7 +5,7 @@
  * "$1,502.00$1,001.00$1,001.00" need to be split into 3 per-bureau values.
  */
 
-import type { AccountCategory, Bureau, BureauAccountDetail } from "./types.ts";
+import type { AccountCategory, Bureau, BureauAccountDetail, Platform } from "./types.ts";
 
 /** Split a numeric string of length 3*n into 3 equal chunks of length n. */
 export function split3Equal(s: string | null | undefined, partLen: number): [string, string, string] | null {
@@ -143,4 +143,41 @@ export function categorizeBureau(detail: BureauAccountDetail): AccountCategory {
   if (detail.accountCondition?.toUpperCase() === "CLOSED") return "closed";
   if (detail.accountCondition?.toUpperCase() === "OPEN") return "current";
   return "unknown";
+}
+
+/**
+ * Normalize a name from a credit report based on the platform.
+ * MFSN (platform "fsn") personal-info names are "LAST FIRST [MIDDLE]" — reorder to First Middle Last.
+ * SmartCredit / IIQ names are already first-last — just title-case.
+ */
+export function normalizeReportName(raw: string, platform: Platform): string {
+  if (!raw) return raw;
+  const trimmed = raw.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 2) {
+    return titleCase(trimmed);
+  }
+
+  if (platform === "fsn") {
+    const [last, ...rest] = parts;
+    const reordered = [...rest, last!];
+    return reordered.map(titleCase).join(" ");
+  }
+
+  return parts.map(titleCase).join(" ");
+}
+
+function titleCase(word: string): string {
+  if (!word) return word;
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+/**
+ * Normalize a string for comparison: uppercase, strip non-alphanumeric, collapse spaces, ZIP to 5 digits.
+ */
+export function normalizeForCompare(s: string): string {
+  return s
+    .toUpperCase()
+    .replace(/\b(\d{5})\d{4}\b/g, "$1")
+    .replace(/[^A-Z0-9]/g, "");
 }

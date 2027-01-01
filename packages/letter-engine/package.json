@@ -11,6 +11,7 @@
     "./reasons": "./src/reasons.ts"
   },
   "scripts": {
+    "test": "npx tsx test/letter-fixes.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

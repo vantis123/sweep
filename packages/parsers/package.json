@@ -12,7 +12,7 @@
     "./fsn": "./src/fsn.ts"
   },
   "scripts": {
-    "test": "npx tsx test/run-tests.ts && npx tsx test/smartcredit.test.ts && npx tsx test/fsn-pdf.test.ts",
+    "test": "npx tsx test/run-tests.ts && npx tsx test/smartcredit.test.ts && npx tsx test/fsn-pdf.test.ts && npx tsx test/dedupe-and-normalize.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

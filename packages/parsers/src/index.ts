@@ -42,8 +42,8 @@ export type {
   IIQPdfBureau,
 } from "./iiq-pdf.ts";
 
-// shared negative-category helpers (used by validation tooling)
-export { isNegativeCategory, categorizeBureau } from "./shared.ts";
+// shared helpers (used by validation tooling, dashboard, letter-engine)
+export { isNegativeCategory, categorizeBureau, normalizeReportName, normalizeForCompare } from "./shared.ts";
 
 /**
  * Auto-pick FSN parser variant. Bank handles three FSN formats:

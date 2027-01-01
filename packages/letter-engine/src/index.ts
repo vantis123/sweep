@@ -10,6 +10,7 @@
  */
 
 import type { Bureau, CreditReport } from "@sweep/parsers";
+import { normalizeForCompare } from "@sweep/parsers";
 import { BUREAU_CONTACTS, BUREAU_ORDER } from "./bureaus.ts";
 import { reasonById } from "./reasons.ts";
 import type { AffidavitInput, AffidavitItem, AffidavitPersonalInfoItem } from "./render-affidavit.ts";
@@ -59,21 +60,17 @@ function resolveReason(reasonId: string, customText?: string): string {
   return r ? r.text : "This item is inaccurate and must be reinvestigated under FCRA §611.";
 }
 
-function normalizeForMatch(s: string): string {
-  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
 function piMatchesHeader(piValue: string, client: ClientInfo): boolean {
-  const norm = normalizeForMatch(piValue);
+  const norm = normalizeForCompare(piValue);
   if (!norm) return false;
   const headerParts = [client.fullName, client.address, client.cityStateZip]
     .filter(Boolean)
-    .map(normalizeForMatch);
+    .map(normalizeForCompare);
   for (const hp of headerParts) {
     if (!hp) continue;
     if (norm === hp || hp.includes(norm) || norm.includes(hp)) return true;
   }
-  const combined = normalizeForMatch(client.address + " " + client.cityStateZip);
+  const combined = normalizeForCompare(client.address + " " + client.cityStateZip);
   if (combined && (norm === combined || combined.includes(norm) || norm.includes(combined))) return true;
   return false;
 }
