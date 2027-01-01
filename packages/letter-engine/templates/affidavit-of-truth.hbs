@@ -83,7 +83,7 @@
   <div>{{client.address}}</div>
   <div>{{client.cityStateZip}}</div>
   <div>DOB: {{client.dob}}</div>
-  <div>SSN: XXX-XX-{{client.ssnLast4}}</div>
+  {{#if client.ssnLast4}}<div>SSN: XXX-XX-{{client.ssnLast4}}</div>{{/if}}
 </div>
 
 <div class="date">{{date}}</div>

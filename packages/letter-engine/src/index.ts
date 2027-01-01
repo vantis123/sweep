@@ -59,6 +59,25 @@ function resolveReason(reasonId: string, customText?: string): string {
   return r ? r.text : "This item is inaccurate and must be reinvestigated under FCRA §611.";
 }
 
+function normalizeForMatch(s: string): string {
+  return s.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+function piMatchesHeader(piValue: string, client: ClientInfo): boolean {
+  const norm = normalizeForMatch(piValue);
+  if (!norm) return false;
+  const headerParts = [client.fullName, client.address, client.cityStateZip]
+    .filter(Boolean)
+    .map(normalizeForMatch);
+  for (const hp of headerParts) {
+    if (!hp) continue;
+    if (norm === hp || hp.includes(norm) || norm.includes(hp)) return true;
+  }
+  const combined = normalizeForMatch(client.address + " " + client.cityStateZip);
+  if (combined && (norm === combined || combined.includes(norm) || norm.includes(combined))) return true;
+  return false;
+}
+
 function formatToday(): string {
   return new Date().toLocaleDateString("en-US", {
     month: "long",
@@ -82,6 +101,7 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
 
     const personalInfoItems: AffidavitPersonalInfoItem[] = input.personalInfoSelections
       .filter((s) => s.bureau === bureau)
+      .filter((s) => !piMatchesHeader(s.value, input.client))
       .map((s) => ({
         fieldLabel: s.fieldLabel,
         value: s.value,

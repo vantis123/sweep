@@ -153,10 +153,8 @@ export function parseFSNPDFPositioned(text: string, positionedItems?: Positioned
     if (!hasName || !hasAddr) {
       extractPersonalInfo(lines, report);
     }
-    backfillPersonalInfo(report);
   } else {
     extractPersonalInfo(lines, report);
-    backfillPersonalInfo(report);
   }
 
   extractInquiries(lines, report);
@@ -1042,30 +1040,6 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
   report.personalInfo = info;
 }
 
-function pickMailingAddress(report: CreditReport): string {
-  const addr = report.personalInfo.currentAddress;
-  if (!addr) return "";
-  const vals = [addr.equifax, addr.experian, addr.transunion].filter(Boolean) as string[];
-  if (vals.length === 0) return "";
-  const freq = new Map<string, number>();
-  for (const v of vals) freq.set(v, (freq.get(v) ?? 0) + 1);
-  let best = vals[0];
-  let bestCount = 0;
-  for (const [v, c] of freq) { if (c > bestCount) { best = v; bestCount = c; } }
-  return best;
-}
-
-function backfillPersonalInfo(report: CreditReport): void {
-  const pi = report.personalInfo;
-  const fallback: Record<string, string> = {};
-  for (const field of ["name", "currentAddress", "birthYear", "ssnLast4", "employer", "phone"] as PIField[]) {
-    const entry = pi[field];
-    if (!entry) continue;
-    fallback[field] = entry.equifax || entry.experian || entry.transunion || "";
-  }
-  (report as any)._headerFallback = fallback;
-  (report as any)._mailingAddress = pickMailingAddress(report);
-}
 
 // ── Inquiry extraction ──────────────────────────────────────────
 

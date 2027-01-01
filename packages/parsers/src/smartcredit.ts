@@ -500,6 +500,23 @@ function parseAccountHistory(lines: string[], report: CreditReport): void {
       bureaus,
     });
   }
+
+  dedupeAccounts(report);
+}
+
+function dedupeAccounts(report: CreditReport): void {
+  const seen = new Set<string>();
+  report.accounts = report.accounts.filter((acct) => {
+    const keys: string[] = [];
+    for (const bureau of BUREAU_ORDER) {
+      const d = acct.bureaus[bureau];
+      if (d) keys.push(`${bureau}:${acct.creditor}:${d.accountNumber ?? ""}:${d.dateOpened ?? ""}`);
+    }
+    const key = keys.sort().join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function normalizeAccountType(raw: string | undefined): string | undefined {

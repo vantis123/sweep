@@ -409,12 +409,36 @@ function formatDOB(raw: string): string {
   return raw;
 }
 
+function normalizeNameOrder(raw: string): string {
+  if (!raw) return raw;
+  const trimmed = raw.trim();
+  const parts = trimmed.split(/\s+/);
+  if (parts.length < 2) return trimmed;
+  const isAllCaps = trimmed === trimmed.toUpperCase();
+  if (isAllCaps && parts.length >= 2) {
+    const [last, ...rest] = parts;
+    const reordered = [...rest, last!];
+    return reordered
+      .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
+      .join(" ");
+  }
+  return trimmed;
+}
+
+function normalizeSsnLast4(raw: string): string {
+  if (!raw) return "";
+  const m = raw.match(/(\d{4})\s*$/);
+  return m ? m[1]! : raw.replace(/[^\d]/g, "").slice(-4);
+}
+
 function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): ClientInfo {
   const pi = report.personalInfo;
   const firstOf = (m?: Partial<Record<string, string>>): string =>
     (m && (m.experian ?? m.equifax ?? m.transunion)) || "";
-  const ssn = firstOf(pi.ssnLast4 as Partial<Record<string, string>>);
-  const name0 = firstOf(pi.name as Partial<Record<string, string>>) || name;
+  const rawSsn = firstOf(pi.ssnLast4 as Partial<Record<string, string>>);
+  const ssn = normalizeSsnLast4(rawSsn);
+  const rawName = firstOf(pi.name as Partial<Record<string, string>>) || name;
+  const name0 = normalizeNameOrder(rawName);
   const addr = firstOf(pi.currentAddress as Partial<Record<string, string>>);
   let address = addr;
   let cityStateZip = "";
