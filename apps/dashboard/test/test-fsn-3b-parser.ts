@@ -2,7 +2,7 @@ import { parseFSN3B, looksLikeFSN3B } from "@sweep/parsers";
 import { isNegativeCategory, categorizeBureau, type Bureau } from "@sweep/parsers";
 import { readFileSync } from "node:fs";
 
-const html = readFileSync("/tmp/sweep-validation/fsn-html-shaun-bailer.html", "utf8");
+const html = readFileSync(process.argv[2] || "/tmp/sweep-validation/fsn-sample.html", "utf8");
 console.log(`HTML length: ${html.length} chars`);
 console.log(`looksLikeFSN3B: ${looksLikeFSN3B(html)}`);
 

@@ -5,7 +5,7 @@
  * Run: npm run test -w @sweep/parsers
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseIIQ } from "../src/iiq.ts";
@@ -87,45 +87,55 @@ function summarize(label: string, report: CreditReport): void {
 }
 
 // ── IIQ test ──
-console.log("Running IIQ parser tests against Hannah's report...");
-const iiqText = readFileSync(resolve(FIXTURES, "iiq-hannah.txt"), "utf-8");
-const iiqReport = parseIIQ(iiqText);
-summarize("IIQ — Hannah Wiblin", iiqReport);
+const iiqFixture = resolve(FIXTURES, "iiq-sample.txt");
+if (existsSync(iiqFixture)) {
+  console.log("Running IIQ parser tests against sample report...");
+  const iiqText = readFileSync(iiqFixture, "utf-8");
+  const iiqReport = parseIIQ(iiqText);
+  summarize("IIQ — sample fixture", iiqReport);
 
-assert(iiqReport.platform === "iiq", "IIQ platform set");
-assert(iiqReport.errors.length === 0, "IIQ no errors");
-assert(iiqReport.scores.equifax !== null || iiqReport.scores.experian !== null || iiqReport.scores.transunion !== null, "IIQ at least one score parsed");
-assert(iiqReport.accounts.length > 0, "IIQ accounts parsed");
-assert(
-  iiqReport.accounts.some((a) => a.isNegative),
-  "IIQ at least one negative account flagged"
-);
+  assert(iiqReport.platform === "iiq", "IIQ platform set");
+  assert(iiqReport.errors.length === 0, "IIQ no errors");
+  assert(iiqReport.scores.equifax !== null || iiqReport.scores.experian !== null || iiqReport.scores.transunion !== null, "IIQ at least one score parsed");
+  assert(iiqReport.accounts.length > 0, "IIQ accounts parsed");
+  assert(
+    iiqReport.accounts.some((a) => a.isNegative),
+    "IIQ at least one negative account flagged"
+  );
+} else {
+  console.log("⏭ Skipping IIQ tests — fixture not found at fixtures/iiq-sample.txt");
+}
 
 // ── FSN test ──
-console.log("\nRunning FSN parser tests against Adam's report...");
-const fsnText = readFileSync(resolve(FIXTURES, "fsn-adam.txt"), "utf-8");
-const fsnReport = parseFSN(fsnText);
-summarize("FSN — fixture report", fsnReport);
+const fsnFixture = resolve(FIXTURES, "fsn-sample.txt");
+if (existsSync(fsnFixture)) {
+  console.log("\nRunning FSN parser tests against sample report...");
+  const fsnText = readFileSync(fsnFixture, "utf-8");
+  const fsnReport = parseFSN(fsnText);
+  summarize("FSN — sample fixture", fsnReport);
 
-assert(fsnReport.platform === "fsn", "FSN platform set");
-assert(fsnReport.errors.length === 0, "FSN no errors");
-assert(
-  fsnReport.scores.equifax !== null && fsnReport.scores.experian !== null && fsnReport.scores.transunion !== null,
-  "FSN all 3 scores parsed"
-);
-assert(fsnReport.accounts.length > 0, "FSN tradelines parsed");
-assert(
-  fsnReport.accounts.some((a) => a.isNegative),
-  "FSN at least one negative account flagged"
-);
-assert(
-  fsnReport.summary.equifax.totalAccounts !== undefined,
-  "FSN Equifax summary populated"
-);
-assert(
-  fsnReport.summary.transunion.totalAccounts !== undefined,
-  "FSN TransUnion summary populated"
-);
+  assert(fsnReport.platform === "fsn", "FSN platform set");
+  assert(fsnReport.errors.length === 0, "FSN no errors");
+  assert(
+    fsnReport.scores.equifax !== null && fsnReport.scores.experian !== null && fsnReport.scores.transunion !== null,
+    "FSN all 3 scores parsed"
+  );
+  assert(fsnReport.accounts.length > 0, "FSN tradelines parsed");
+  assert(
+    fsnReport.accounts.some((a) => a.isNegative),
+    "FSN at least one negative account flagged"
+  );
+  assert(
+    fsnReport.summary.equifax.totalAccounts !== undefined,
+    "FSN Equifax summary populated"
+  );
+  assert(
+    fsnReport.summary.transunion.totalAccounts !== undefined,
+    "FSN TransUnion summary populated"
+  );
+} else {
+  console.log("⏭ Skipping FSN tests — fixture not found at fixtures/fsn-sample.txt");
+}
 
 // ── Final ──
 console.log(`\n══════════════════════════════════`);

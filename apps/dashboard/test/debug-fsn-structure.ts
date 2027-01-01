@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import { readFileSync } from "node:fs";
 
-const html = readFileSync("/tmp/sweep-validation/fsn-html-shaun-bailer.html", "utf8");
+const html = readFileSync(process.argv[2] || "/tmp/sweep-validation/fsn-sample.html", "utf8");
 const $ = cheerio.load(html);
 
 const strongs = $('strong[data-uw-ignore-translate="true"]').toArray();
