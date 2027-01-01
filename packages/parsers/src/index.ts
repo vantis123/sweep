@@ -10,9 +10,10 @@
  */
 
 import type { CreditReport } from "./types.ts";
+import type { PositionedItem } from "./fsn-pdf.ts";
 import { parseFSN } from "./fsn.ts";
 import { parseFSNLegacy, looksLikeFSNLegacy } from "./fsn-legacy.ts";
-import { parseFSNPDF, isFSNPdfFormat } from "./fsn-pdf.ts";
+import { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat } from "./fsn-pdf.ts";
 import { parseFSN3B, looksLikeFSN3B } from "./fsn-3b.ts";
 
 export { parseIIQ } from "./iiq.ts";
@@ -20,6 +21,7 @@ export { parseFSN } from "./fsn.ts";
 export { parseFSNLegacy, looksLikeFSNLegacy } from "./fsn-legacy.ts";
 export { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat } from "./fsn-pdf.ts";
 export type { PositionedItem } from "./fsn-pdf.ts";
+export { extractPdfPositionedItems } from "./pdf-positioned.ts";
 export { parseFSN3B, looksLikeFSN3B } from "./fsn-3b.ts";
 export { parseSmartCredit, looksLikeSmartCredit3B } from "./smartcredit.ts";
 
@@ -49,10 +51,9 @@ export { isNegativeCategory, categorizeBureau } from "./shared.ts";
  *   - Legacy ConsumerDirect single-bureau page (member.myfreescorenow.com/credit-report)
  *   - New SmartCredit-style web layout (app.myfreescorenow.com)
  */
-export function parseFSNAny(text: string): CreditReport {
-  // If we were handed HTML from the Classic View page, route to the 3B parser.
+export function parseFSNAny(text: string, positionedItems?: PositionedItem[]): CreditReport {
   if (looksLikeFSN3B(text)) return parseFSN3B(text);
-  if (isFSNPdfFormat(text)) return parseFSNPDF(text);
+  if (isFSNPdfFormat(text)) return parseFSNPDFPositioned(text, positionedItems);
   if (looksLikeFSNLegacy(text)) return parseFSNLegacy(text);
   return parseFSN(text);
 }

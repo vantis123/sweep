@@ -20,6 +20,9 @@ import {
   parseSmartCredit,
   parseIIQPdf,
   listIIQPdfDisputes,
+  isFSNPdfFormat,
+  extractPdfPositionedItems,
+  type PositionedItem,
 } from "@sweep/parsers";
 import { readFile } from "node:fs/promises";
 import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
@@ -213,8 +216,12 @@ app.post("/api/pull", async (req, res) => {
       });
     }
 
-    // FSN branch: legacy text parser
-    const report = parseFSNAny(cap.text);
+    // FSN branch: use positioned extraction when a PDF is available
+    let posItems: PositionedItem[] | undefined;
+    if (cap.pdfPath && isFSNPdfFormat(cap.text)) {
+      try { posItems = await extractPdfPositionedItems(cap.pdfPath); } catch { /* fall back to text */ }
+    }
+    const report = parseFSNAny(cap.text, posItems);
     const totalAccounts = report.accounts.length;
     const totalInquiries = report.inquiries.length;
     if (totalAccounts === 0 && totalInquiries === 0) {

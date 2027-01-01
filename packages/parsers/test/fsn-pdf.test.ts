@@ -588,69 +588,104 @@ assert(
 console.log("\nX-position personal info extraction:");
 
 const posFixtureItems: PositionedItem[] = [
-  // Section header
-  { str: "7.", x: 50, y: 700 },
-  { str: "Personal Information", x: 65, y: 700 },
+  // ── Page 1: TOC — should be SKIPPED by the numbered-heading anchor ──
+  { str: "7.", x: 50, y: 700, page: 1 },
+  { str: "Personal Information", x: 80, y: 700, page: 1 },
+  { str: "15", x: 500, y: 700, page: 1 },
+
+  // ── Page 5: the REAL Personal Information section ──
+  { str: "7.", x: 50, y: 700, page: 5 },
+  { str: "Personal Information", x: 65, y: 700, page: 5 },
 
   // Bureau header row (TransUnion first — tests dynamic column ordering)
-  { str: "TransUnion", x: 400, y: 660 },
-  { str: "Experian", x: 250, y: 660 },
-  { str: "Equifax", x: 100, y: 660 },
+  { str: "TransUnion", x: 400, y: 660, page: 5 },
+  { str: "Experian", x: 250, y: 660, page: 5 },
+  { str: "Equifax", x: 100, y: 660, page: 5 },
 
   // Name row — unequal word counts: EQ 3 / EX 4 / TU 2
-  { str: "Name", x: 50, y: 640 },
-  { str: "JOHN", x: 100, y: 640 },
-  { str: "A", x: 130, y: 640 },
-  { str: "DOE", x: 140, y: 640 },
-  { str: "JOHN", x: 250, y: 640 },
-  { str: "ALEXANDER", x: 280, y: 640 },
-  { str: "B", x: 340, y: 640 },
-  { str: "DOE", x: 350, y: 640 },
-  { str: "JANE", x: 400, y: 640 },
-  { str: "DOE", x: 430, y: 640 },
+  { str: "Name", x: 50, y: 640, page: 5 },
+  { str: "JOHN", x: 100, y: 640, page: 5 },
+  { str: "A", x: 130, y: 640, page: 5 },
+  { str: "DOE", x: 140, y: 640, page: 5 },
+  { str: "JOHN", x: 250, y: 640, page: 5 },
+  { str: "ALEXANDER", x: 280, y: 640, page: 5 },
+  { str: "B", x: 340, y: 640, page: 5 },
+  { str: "DOE", x: 350, y: 640, page: 5 },
+  { str: "JANE", x: 400, y: 640, page: 5 },
+  { str: "DOE", x: 430, y: 640, page: 5 },
 
   // Also Known As row
-  { str: "Also Known As", x: 50, y: 620 },
-  { str: "J DOE", x: 100, y: 620 },
-  { str: "JOHNNY DOE", x: 250, y: 620 },
-  { str: "N/A", x: 400, y: 620 },
+  { str: "Also Known As", x: 50, y: 620, page: 5 },
+  { str: "J DOE", x: 100, y: 620, page: 5 },
+  { str: "JOHNNY DOE", x: 250, y: 620, page: 5 },
+  { str: "N/A", x: 400, y: 620, page: 5 },
 
   // Date of Birth row
-  { str: "Date of Birth", x: 50, y: 600 },
-  { str: "01/15/1990", x: 100, y: 600 },
-  { str: "01/15/1990", x: 250, y: 600 },
-  { str: "01/15/1990", x: 400, y: 600 },
+  { str: "Date of Birth", x: 50, y: 600, page: 5 },
+  { str: "01/15/1990", x: 100, y: 600, page: 5 },
+  { str: "01/15/1990", x: 250, y: 600, page: 5 },
+  { str: "01/15/1990", x: 400, y: 600, page: 5 },
 
-  // Current Address — unequal street lengths: EQ 3 words / EX 4 words / TU 2 words
-  { str: "Current Address", x: 50, y: 580 },
-  { str: "100", x: 100, y: 580 },
-  { str: "MAIN", x: 120, y: 580 },
-  { str: "ST", x: 145, y: 580 },
-  { str: "200", x: 250, y: 580 },
-  { str: "MAPLE", x: 270, y: 580 },
-  { str: "DR", x: 300, y: 580 },
-  { str: "APT", x: 318, y: 580 },
-  { str: "2B", x: 340, y: 580 },
-  { str: "300", x: 400, y: 580 },
-  { str: "ELM", x: 420, y: 580 },
+  // Social Security Number row (real label from MFSN PDFs)
+  { str: "Social Security Number", x: 50, y: 585, page: 5 },
+  { str: "xxx-xx-1234", x: 100, y: 585, page: 5 },
+  { str: "xxx-xx-1234", x: 250, y: 585, page: 5 },
+  { str: "xxx-xx-1234", x: 400, y: 585, page: 5 },
 
-  // Address continuation — 2-ZIP line (EQ has zip, EX has zip, TU city only)
-  { str: "HOUSTON", x: 100, y: 560 },
-  { str: "TX", x: 150, y: 560 },
-  { str: "75001", x: 165, y: 560 },
-  { str: "SAN", x: 250, y: 560 },
-  { str: "FRANCISCO", x: 270, y: 560 },
-  { str: "CA", x: 320, y: 560 },
-  { str: "90001", x: 335, y: 560 },
-  { str: "AUSTIN", x: 400, y: 560 },
-  { str: "TX", x: 440, y: 560 },
+  // Address row (real PDFs use "Address" not "Current Address")
+  { str: "Address", x: 50, y: 570, page: 5 },
+  { str: "100", x: 100, y: 570, page: 5 },
+  { str: "MAIN", x: 120, y: 570, page: 5 },
+  { str: "ST", x: 145, y: 570, page: 5 },
+  { str: "200", x: 250, y: 570, page: 5 },
+  { str: "MAPLE", x: 270, y: 570, page: 5 },
+  { str: "DR", x: 300, y: 570, page: 5 },
+  { str: "APT", x: 318, y: 570, page: 5 },
+  { str: "2B", x: 340, y: 570, page: 5 },
+  { str: "300", x: 400, y: 570, page: 5 },
+  { str: "ELM", x: 420, y: 570, page: 5 },
 
-  // Stop marker
-  { str: "Previous Address", x: 50, y: 540 },
+  // Status Current row
+  { str: "Status", x: 50, y: 555, page: 5 },
+  { str: "Current", x: 100, y: 555, page: 5 },
+  { str: "Current", x: 250, y: 555, page: 5 },
+  { str: "Current", x: 400, y: 555, page: 5 },
 
-  // Next section
-  { str: "8.", x: 50, y: 400 },
-  { str: "Inquiries", x: 65, y: 400 },
+  // Address continuation — city/state/zip
+  { str: "HOUSTON", x: 100, y: 540, page: 5 },
+  { str: "TX", x: 150, y: 540, page: 5 },
+  { str: "75001", x: 165, y: 540, page: 5 },
+  { str: "SAN", x: 250, y: 540, page: 5 },
+  { str: "FRANCISCO", x: 270, y: 540, page: 5 },
+  { str: "CA", x: 320, y: 540, page: 5 },
+  { str: "90001", x: 335, y: 540, page: 5 },
+  { str: "AUSTIN", x: 400, y: 540, page: 5 },
+  { str: "TX", x: 440, y: 540, page: 5 },
+
+  // Former Address block (should be SKIPPED)
+  { str: "Address", x: 50, y: 520, page: 5 },
+  { str: "999", x: 100, y: 520, page: 5 },
+  { str: "OLD", x: 120, y: 520, page: 5 },
+  { str: "RD", x: 140, y: 520, page: 5 },
+  { str: "999", x: 250, y: 520, page: 5 },
+  { str: "OLD", x: 270, y: 520, page: 5 },
+  { str: "RD", x: 290, y: 520, page: 5 },
+  { str: "999", x: 400, y: 520, page: 5 },
+  { str: "OLD", x: 420, y: 520, page: 5 },
+  { str: "RD", x: 440, y: 520, page: 5 },
+
+  // Status Former row
+  { str: "Status", x: 50, y: 505, page: 5 },
+  { str: "Former", x: 100, y: 505, page: 5 },
+  { str: "Former", x: 250, y: 505, page: 5 },
+  { str: "Former", x: 400, y: 505, page: 5 },
+
+  // Previous Address stop marker
+  { str: "Previous Address", x: 50, y: 490, page: 5 },
+
+  // Next section (on a different page)
+  { str: "8.", x: 50, y: 400, page: 6 },
+  { str: "Inquiries", x: 65, y: 400, page: 6 },
 ];
 
 const posText = [
@@ -682,9 +717,16 @@ assert(posReport.personalInfo.birthYear?.equifax === "01/15/1990", `xpos: EQ DOB
 assert(posReport.personalInfo.birthYear?.experian === "01/15/1990", `xpos: EX DOB = "${posReport.personalInfo.birthYear?.experian}"`);
 assert(posReport.personalInfo.birthYear?.transunion === "01/15/1990", `xpos: TU DOB = "${posReport.personalInfo.birthYear?.transunion}"`);
 
+assert(posReport.personalInfo.ssnLast4?.equifax === "xxx-xx-1234", `xpos: EQ SSN = "${posReport.personalInfo.ssnLast4?.equifax}"`);
+assert(posReport.personalInfo.ssnLast4?.experian === "xxx-xx-1234", `xpos: EX SSN = "${posReport.personalInfo.ssnLast4?.experian}"`);
+assert(posReport.personalInfo.ssnLast4?.transunion === "xxx-xx-1234", `xpos: TU SSN = "${posReport.personalInfo.ssnLast4?.transunion}"`);
+
 assert(posReport.personalInfo.currentAddress?.equifax === "100 MAIN ST, HOUSTON TX 75001", `xpos: EQ addr = "${posReport.personalInfo.currentAddress?.equifax}"`);
 assert(posReport.personalInfo.currentAddress?.experian === "200 MAPLE DR APT 2B, SAN FRANCISCO CA 90001", `xpos: EX addr = "${posReport.personalInfo.currentAddress?.experian}"`);
 assert(posReport.personalInfo.currentAddress?.transunion === "300 ELM, AUSTIN TX", `xpos: TU addr = "${posReport.personalInfo.currentAddress?.transunion}"`);
+
+// Former address should NOT have overwritten the Current address
+assert(!posReport.personalInfo.currentAddress?.equifax?.includes("OLD"), `xpos: Former addr should be skipped (got "${posReport.personalInfo.currentAddress?.equifax}")`);
 
 // ── Text fallback: unsplittable name/address gives empty ────────
 

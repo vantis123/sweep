@@ -24,7 +24,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { parseFSNAny, parseIIQ, parseSmartCredit } from "@sweep/parsers";
+import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, type PositionedItem } from "@sweep/parsers";
 import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
@@ -165,7 +165,11 @@ async function main() {
   console.log(`     ✓ Looks like a real report — proceeding to parse`);
 
   step(3, "Parse");
-  const report = platform === "smartcredit" ? parseSmartCredit(cap.text) : platform === "iiq" ? parseIIQ(cap.text) : parseFSNAny(cap.text);
+  let posItems: PositionedItem[] | undefined;
+  if (platform !== "iiq" && platform !== "smartcredit" && cap.pdfPath && isFSNPdfFormat(cap.text)) {
+    try { posItems = await extractPdfPositionedItems(cap.pdfPath); } catch { /* fall back to text */ }
+  }
+  const report = platform === "smartcredit" ? parseSmartCredit(cap.text) : platform === "iiq" ? parseIIQ(cap.text) : parseFSNAny(cap.text, posItems);
   console.log(`     scores:       equifax=${report.scores.equifax} · experian=${report.scores.experian} · transunion=${report.scores.transunion}`);
   console.log(`     accounts:     ${report.accounts.length}`);
   console.log(`     inquiries:    ${report.inquiries.length}`);

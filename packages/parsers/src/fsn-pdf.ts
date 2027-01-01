@@ -60,6 +60,7 @@ export interface PositionedItem {
   str: string;
   x: number;
   y: number;
+  page?: number;
 }
 
 const NEGATIVE_STATUS_TOKENS = [
@@ -147,6 +148,11 @@ export function parseFSNPDFPositioned(text: string, positionedItems?: Positioned
 
   if (positionedItems && positionedItems.length > 0) {
     extractPersonalInfoPositioned(positionedItems, report);
+    backfillPersonalInfo(report);
+    const hasAnyPI = report.personalInfo.name || report.personalInfo.currentAddress;
+    if (!hasAnyPI) {
+      extractPersonalInfo(lines, report);
+    }
   } else {
     extractPersonalInfo(lines, report);
   }
@@ -821,37 +827,56 @@ function extractPersonalInfoVertical(
 const PI_POS_LABELS: [RegExp, PIField][] = [
   [/^Name$/i, "name"],
   [/^Also Known As$/i, "name"],
+  [/^Formerly Known As$/i, "name"],
   [/^Date of Birth$/i, "birthYear"],
   [/^Year of Birth$/i, "birthYear"],
   [/^DOB$/i, "birthYear"],
   [/^Current Address$/i, "currentAddress"],
+  [/^Address$/i, "currentAddress"],
+  [/^Social Security Number$/i, "ssnLast4"],
 ];
 
-const PI_POS_STOP_RE = /^(Previous\s+Address|Former|Employer|Phone|Status|Date Reported|Information Reported)/i;
+const PI_POS_STOP_RE = /^(Previous\s+Address|Former|Employer|Phone)/i;
+const PI_POS_SKIP_RE = /^(Date Reported|Information Reported|Contact Information|Identification|Creditors use|Contact information|Identification is)/i;
 
 function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditReport): void {
+  // Sort by page asc, y desc (top-to-bottom per page), x asc
   const sorted = [...items].sort((a, b) => {
+    const pa = a.page ?? 1;
+    const pb = b.page ?? 1;
+    if (pa !== pb) return pa - pb;
     if (Math.abs(a.y - b.y) > 3) return b.y - a.y;
     return a.x - b.x;
   });
 
+  // Group into lines — items from different pages never merge
   const lines: PositionedItem[][] = [];
   let cur: PositionedItem[] = [];
   let lastY: number | null = null;
+  let lastPage: number | null = null;
   for (const it of sorted) {
-    if (lastY === null || Math.abs(it.y - lastY) > 3) {
+    const pg = it.page ?? 1;
+    if (lastY === null || lastPage !== pg || Math.abs(it.y - lastY) > 3) {
       if (cur.length > 0) lines.push(cur);
       cur = [it];
       lastY = it.y;
+      lastPage = pg;
     } else {
       cur.push(it);
     }
   }
   if (cur.length > 0) lines.push(cur);
 
-  const piStart = lines.findIndex(line =>
-    line.some(it => /Personal Information/i.test(it.str))
-  );
+  // Anchor on the LAST numbered section heading — the first match is typically the
+  // TOC (which has a trailing page number that pdfjs may or may not split out).
+  let piStart = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const lineText = lines[i]!.map(it => it.str).join(" ").trim();
+    if (/^\d+\.\s*Personal Information(\s+\d{1,3})?$/i.test(lineText)) {
+      piStart = i;
+      break;
+    }
+  }
   if (piStart < 0) return;
 
   let piEnd = lines.length;
@@ -868,22 +893,25 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
   type ColDef = { bureau: Bureau; xStart: number; xEnd: number };
   let columns: ColDef[] | null = null;
 
-  for (const line of piLines) {
+  function parseBureauHeader(line: PositionedItem[]): ColDef[] | null {
     const bureauTokens: { bureau: Bureau; x: number }[] = [];
     for (const it of line) {
       if (/^TransUnion$/i.test(it.str)) bureauTokens.push({ bureau: "transunion", x: it.x });
       else if (/^Experian$/i.test(it.str)) bureauTokens.push({ bureau: "experian", x: it.x });
       else if (/^Equifax$/i.test(it.str)) bureauTokens.push({ bureau: "equifax", x: it.x });
     }
-    if (bureauTokens.length >= 3) {
-      bureauTokens.sort((a, b) => a.x - b.x);
-      columns = bureauTokens.map((bt, idx) => ({
-        bureau: bt.bureau,
-        xStart: bt.x,
-        xEnd: idx < bureauTokens.length - 1 ? bureauTokens[idx + 1]!.x : 9999,
-      }));
-      break;
-    }
+    if (bureauTokens.length < 3) return null;
+    bureauTokens.sort((a, b) => a.x - b.x);
+    return bureauTokens.map((bt, idx) => ({
+      bureau: bt.bureau,
+      xStart: bt.x,
+      xEnd: idx < bureauTokens.length - 1 ? bureauTokens[idx + 1]!.x : 9999,
+    }));
+  }
+
+  for (const line of piLines) {
+    columns = parseBureauHeader(line);
+    if (columns) break;
   }
 
   if (!columns) {
@@ -901,17 +929,21 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
   const info: PersonalInfo = {};
   let currentField: PIField | null = null;
   let isAddrCont = false;
+  let hadCurrentAddr = false;
 
-  const headerLineY = piLines.find(line =>
-    line.some(it => /^(Equifax|Experian|TransUnion)$/i.test(it.str)) &&
-    line.filter(it => /^(Equifax|Experian|TransUnion)$/i.test(it.str)).length >= 3
-  )?.[0]?.y ?? -9999;
-
-  for (const line of piLines) {
+  for (let li = 0; li < piLines.length; li++) {
+    const line = piLines[li]!;
     if (line.length === 0) continue;
-    if (Math.abs(line[0]!.y - headerLineY) < 3) continue;
+
+    // Bureau header row — update column defs (handles subsections with different x-positions)
+    const newCols = parseBureauHeader(line);
+    if (newCols) { columns = newCols; continue; }
 
     const leftToken = line[0]!.str;
+    const lineText = line.map(it => it.str).join(" ").trim();
+
+    // Section heading line itself — skip
+    if (/^\d+\.\s*Personal Information$/i.test(lineText)) continue;
 
     if (PI_POS_STOP_RE.test(leftToken)) {
       currentField = null;
@@ -919,10 +951,34 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
       continue;
     }
 
+    // Neutral rows that appear between Address blocks — skip without killing state
+    if (PI_POS_SKIP_RE.test(leftToken)) continue;
+
+    // Status row: if it follows an Address label, check Current vs Former
+    if (/^Status$/i.test(leftToken)) {
+      const statusValues = line.slice(1).map(it => it.str).join(" ").trim();
+      if (/Former/i.test(statusValues) && currentField === "currentAddress") {
+        if (info.currentAddress && !hadCurrentAddr) {
+          delete info.currentAddress;
+        }
+        currentField = null;
+        isAddrCont = false;
+      } else if (/Current/i.test(statusValues) && currentField === "currentAddress") {
+        hadCurrentAddr = true;
+      }
+      continue;
+    }
+
     const labelMatch = PI_POS_LABELS.find(([re]) => re.test(leftToken));
     if (labelMatch) {
       currentField = labelMatch[1];
       isAddrCont = false;
+
+      // For address: skip if we already captured a Current address
+      if (currentField === "currentAddress" && hadCurrentAddr) {
+        currentField = null;
+        continue;
+      }
 
       if (info[currentField] && currentField !== "currentAddress") {
         continue;
@@ -949,9 +1005,11 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
     }
 
     if (isAddrCont && currentField === "currentAddress") {
-      const isNewLabel = PI_HORIZ_RE.some(([re]) => re.test(line.map(it => it.str).join(" ")));
-      if (isNewLabel) {
+      const isNewLabel = PI_HORIZ_RE.some(([re]) => re.test(lineText));
+      const isNextPosLabel = PI_POS_LABELS.some(([re]) => re.test(leftToken));
+      if (isNewLabel || isNextPosLabel) {
         isAddrCont = false;
+        hadCurrentAddr = true;
         continue;
       }
 
@@ -973,7 +1031,23 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
     isAddrCont = false;
   }
 
+  // Mark address as captured if we got here with one
+  if (info.currentAddress) hadCurrentAddr = true;
+
   report.personalInfo = info;
+}
+
+function backfillPersonalInfo(report: CreditReport): void {
+  const pi = report.personalInfo;
+  for (const field of ["name", "currentAddress", "birthYear", "ssnLast4", "employer", "phone"] as PIField[]) {
+    const entry = pi[field];
+    if (!entry) continue;
+    const nonEmpty = entry.equifax || entry.experian || entry.transunion || "";
+    if (!nonEmpty) continue;
+    for (const b of BUREAUS) {
+      if (!entry[b]) entry[b] = nonEmpty;
+    }
+  }
 }
 
 // ── Inquiry extraction ──────────────────────────────────────────
