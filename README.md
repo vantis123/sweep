@@ -2,71 +2,103 @@
 
 # Sweep
 
-**The three-bureau dispute letter engine for credit pros.**
+**AI-powered dispute letter generator for credit repair.**
 
-Pulls a client's credit report from MyFreeScoreNow or IdentityIQ. Auto-flags every negative item. Generates three Affidavit of Truth letters — one per bureau, every negative item bundled, FCRA §605B statute and breach screenshot enclosed — ready to print and mail certified.
+Download this repo into any AI model. It reads your credit report, identifies every negative item, and generates three ready-to-mail Affidavit of Truth dispute letters — one per bureau — with FCRA §605B statute and breach documentation enclosed.
+
+[![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
 
 ---
 
-## Why Sweep exists
+## What it does
 
-Round 1 disputes shouldn't take an afternoon per client. Sweep does the entire setup in one click:
+Sweep turns a credit report into dispute letters in three steps:
 
-- Logs in. Pulls. Parses.
-- Groups every negative by bureau.
-- Three PDFs out. Print. Mail. Done.
-
-Built for Skool members running credit repair playbooks on their own clients.
+1. **Pull** — logs into MyFreeScoreNow, SmartCredit, or IdentityIQ and captures the full 3-bureau report.
+2. **Parse** — extracts every account with per-bureau data, auto-flags negatives (charge-offs, collections, late payments, public records).
+3. **Generate** — produces three Affidavit of Truth PDFs (Experian, Equifax, TransUnion), each bundled with the FCRA §605B statute and a breach screenshot. Print, sign, mail certified.
 
 ---
 
-## Quick start
+## Use with any AI model
+
+The fastest way to use Sweep: clone this repo and add it to whatever AI model you work with. The model reads the code and tools, pulls your report, and generates your dispute letters.
+
+### Option A — MCP tools (Claude Code, Cursor, Windsurf, etc.)
+
+Sweep exposes 4 MCP tools any MCP-compatible AI model can call:
+
+| Tool | What it does |
+|---|---|
+| `sweep_pull_iiq_report` | Log into IdentityIQ → capture the 3-bureau report as PDF |
+| `sweep_pull_smartcredit_report` | Log into SmartCredit → capture the 3-bureau report |
+| `sweep_extract_accounts` | Parse the report → every account with per-bureau data + auto-flagged negatives |
+| `sweep_generate_letters` | Client info + dispute selections → 3 PDF dispute letters |
+
+Add Sweep to your AI model's MCP config:
+
+```json
+{
+  "mcpServers": {
+    "sweep": {
+      "command": "node",
+      "args": ["/path/to/sweep/apps/mcp-server/src/index.ts"]
+    }
+  }
+}
+```
+
+Then prompt your AI model:
+
+> *"Pull my credit report from IdentityIQ (email: me@example.com, password: mypass, last4: 1234) and generate dispute letters for every negative item."*
+
+The AI model calls Sweep's tools, reviews each negative, selects dispute reasons, and writes 3 PDFs to `letters/`. You print and mail them.
+
+### Option B — Dashboard (no AI required)
 
 ```bash
 git clone https://github.com/vantis123/sweep.git
-cd sweep
-npm install
-npm start
+cd sweep && npm install && npm start
 ```
 
-Browser auto-opens to `http://localhost:7879`. That's it. (Bank uses `:7878` — Sweep sits next to it on `:7879` so you can run both at the same time.)
+Browser opens to `http://localhost:7879`. Enter your credit monitoring credentials, pull the report, review flagged items, and generate letters with one click.
 
-> **Mac shortcut:** double-click `Run Sweep.command` after unzipping. It handles `npm install` + `npm start` for you.
+> **Mac:** double-click `Run Sweep.command` after cloning — handles install + start.
 >
-> **Windows shortcut:** double-click `Run Sweep.bat` after unzipping. Same one-click experience, runs through cmd so PowerShell's execution policy never gets in the way.
+> **Windows:** double-click `Run Sweep.bat` — same one-click experience.
+>
+> **First time?** Install [Node.js LTS](https://nodejs.org/en/download) first (5 minutes, one-time).
 
-> **Don't have Node.js yet?** Grab the LTS version from [nodejs.org](https://nodejs.org/en/download) first (5 minutes, one-time setup).
-
-See [INSTALL.md](INSTALL.md) for the step-by-step walkthrough if you've never used a terminal.
+See [INSTALL.md](INSTALL.md) for the full walkthrough.
 
 ---
 
-## The flow
+## How the AI model workflow works
 
-1. Open Sweep — browser opens to the local dashboard.
-2. Enter your client's MyFreeScoreNow or IdentityIQ login.
-3. Hit **Pull report**. Sweep logs in in a real browser, captures the report, parses it.
-4. Review the negative items table. Every charge-off, collection, late, hard inquiry, and public record is auto-flagged. Uncheck anything you don't want to dispute.
-5. Pick a dispute reason for each item from the dropdown (or write your own).
-6. Verify the client's personal info (auto-filled from the report — edit anything wrong).
-7. Hit **Generate letters**. Three PDFs drop into `letters/{client-name}/`.
-8. Print, sign, mail certified to each bureau. Mail your client's FTC identitytheft.gov report alongside.
+1. Your AI model calls `sweep_pull_iiq_report` or `sweep_pull_smartcredit_report` with your credentials.
+2. Sweep opens a real browser, logs in, navigates to the report, and saves it locally.
+3. Your AI model calls `sweep_extract_accounts` on the saved report. Returns structured data: every account with creditor name, per-bureau status columns (TU/EX/EQ), account number, payment history, and auto-detected dispute targets.
+4. Your AI model reviews the negatives, applies dispute-selection rules (only closed negatives, per-bureau status independence), and selects which items to dispute.
+5. Your AI model calls `sweep_generate_letters` with your info and dispute selections. Three PDFs drop into `letters/`.
+6. Print, sign, mail certified to each bureau. File an FTC identity theft report at identitytheft.gov and include it with each letter.
+
+The MCP server includes detailed instructions that guide any AI model through this workflow automatically.
 
 ---
 
 ## What goes in each letter
 
-Each of the three PDFs contains, in order:
+Each PDF contains:
 
-1. **Affidavit of Truth** — addressed to the bureau, lists every disputed item with the reason you picked, signed by the client.
-2. **FCRA §605B statute** — the law that requires the bureau to block fraudulent items within 4 business days.
-3. **Breach screenshot** — your enclosure proving the data breach that exposed the client's information.
+1. **Affidavit of Truth** — addressed to the bureau, listing every disputed item with your chosen reason, ready for your signature.
+2. **FCRA §605B statute** — the federal law requiring bureaus to block fraudulent items within 4 business days.
+3. **Breach documentation** — enclosure proving the data breach that exposed your information.
 
 ---
 
-## Bureau mailing addresses (printed on each letter)
+## Bureau mailing addresses
 
 | Bureau | Address |
 |---|---|
@@ -74,55 +106,58 @@ Each of the three PDFs contains, in order:
 | Equifax | PO Box 740256, Atlanta, GA 30374 |
 | TransUnion | PO Box 2000, Chester, PA 19016 |
 
-All three accept consumer disputes by mail. Send certified with return receipt. Keep the green card.
+Send certified mail with return receipt. Keep the green card.
 
 ---
 
-## Two doors. Same engine.
+## Supported credit monitoring platforms
 
-Sweep can be used two ways — pick the one that fits how you work.
+| Platform | Pull method | Parser |
+|---|---|---|
+| MyFreeScoreNow (MFSN) | Playwright browser automation | Positioned PDF parser (x-coordinate bureau attribution) |
+| SmartCredit | Playwright browser automation | HTML parser with 3-bureau layout detection |
+| IdentityIQ (IIQ) | Playwright browser automation | HTML + PDF parser with section-boundary guards |
 
-### Door 1 — Dashboard (no AI required)
+---
 
-The default. Local webpage at `http://localhost:7879`. Type creds, click Pull, review items, click Generate. What you've been using.
+## Sister tool
 
-### Door 2 — MCP server (for Claude Code, Cursor, etc.)
+[Bank](https://github.com/vantis123/bank) grades your credit report for business funding eligibility. Sweep generates the dispute letters that clean it up. Same toolkit, same install process.
 
-For students who use AI assistants, Sweep exposes 3 tools any MCP-compatible client can call:
+---
 
-| Tool | What it does |
-|---|---|
-| `sweep_pull_iiq_report` | Login → click "View Latest Report" → click "Download this report" → save HTML |
-| `sweep_extract_accounts` | HTML → every account with per-bureau data + auto-detected negatives |
-| `sweep_generate_letters` | Client info + per-bureau dispute selections → 3 PDF letters |
+## Project structure
 
-Add this to your `~/.claude/mcp.json` (or your client's equivalent):
-
-```json
-{
-  "mcpServers": {
-    "sweep": {
-      "command": "node",
-      "args": ["/absolute/path/to/sweep/apps/mcp-server/src/index.ts"]
-    }
-  }
-}
+```
+sweep/
+├── apps/
+│   ├── dashboard/       # Local web UI (Express + vanilla JS)
+│   └── mcp-server/      # MCP stdio server (4 tools)
+├── packages/
+│   ├── parsers/         # MFSN, SmartCredit, IIQ report parsers
+│   ├── letter-engine/   # Affidavit template + FCRA language + rendering
+│   ├── playwright-flows/ # Browser automation for report capture
+│   └── pdf-renderer/    # HTML → PDF via Playwright
+└── letters/             # Generated dispute letters land here
 ```
 
-Restart your AI client. Then prompt:
+---
 
-> *"Pull John Smith's IIQ credit report (creds: john@email.com / hunter2 / 4271) and generate the 3 dispute letters."*
+## Requirements
 
-Claude calls Sweep's tools, applies the same dispute-selection rules baked into the server's instructions (only closed negatives, no inquiries, per-bureau status independence, IIQ's naming preserved), and writes 3 PDFs to `letters/{client-slug}/`. Uses YOUR Claude subscription — Sweep charges nothing per pull.
-
-The agent flow shines when IIQ's HTML has edge cases the coded path can't handle alone — Claude reads each listing in context and makes judgment calls.
+| Requirement | Details |
+|---|---|
+| Node.js | v18+ (uses ESM, native fetch) |
+| Platform | macOS, Linux, or WSL |
+| Browser | Chromium (installed automatically by Playwright) |
+| AI model | Any MCP client, or use the dashboard without one |
 
 ---
 
-## Sister product
+## Local-first. No cloud. No account.
 
-[Bank](https://github.com/vantis123/bank) grades the report for funding eligibility. Sweep generates the dispute letters that clean it up. Same toolkit. Same one-click install.
+Sweep runs entirely on your machine. No SaaS, no hosted service, no API keys for Sweep itself. The only network calls are to the credit monitoring platform you're already signed into.
 
 ---
 
-Built by [Arvantis Tech](https://arvantis.tech). Local-first. No SaaS account required. No telemetry.
+MIT License · [Arvantis Tech](https://arvantis.tech)
