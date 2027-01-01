@@ -159,6 +159,59 @@ console.log("\n── Header fallback with '' ──");
   assert(letters[0]!.input.personalInfoItems.length === 1, "PI item kept when header address is empty");
 }
 
+// ── Issue 4: Header-name disputes — middle name vs initial treated as same ──
+
+console.log("\n── Header-name middle initial matching ──");
+
+{
+  const saraClient: ClientInfo = { ...client, fullName: "First S Last" };
+  const piSelections: PersonalInfoSelection[] = [
+    { id: "pi-1", bureau: "experian", fieldLabel: "Name", value: "FIRST SARA LAST", reasonId: "not-my-name" },
+    { id: "pi-2", bureau: "experian", fieldLabel: "Name", value: "TOTALLY DIFFERENT", reasonId: "not-my-name" },
+  ];
+  const items: ItemSelection[] = [
+    { id: "acct-1", bureau: "experian", creditor: "TEST BANK", detail: "Collection", reasonId: "r1" },
+  ];
+  const letters = buildAffidavitInputs({
+    report: emptyReport(),
+    client: saraClient,
+    itemSelections: items,
+    personalInfoSelections: piSelections,
+  });
+  assert(letters.length === 1, "one letter generated");
+  const piItems = letters[0]!.input.personalInfoItems;
+  assert(!piItems.some(p => p.value === "FIRST SARA LAST"), "name with spelled-out middle matching initial is filtered");
+  assert(piItems.some(p => p.value === "TOTALLY DIFFERENT"), "unrelated name kept");
+}
+
+// ── Issue 1: Per-bureau client override for PI filtering ──
+
+console.log("\n── Per-bureau client override ──");
+
+{
+  const mainClient: ClientInfo = { ...client, fullName: "John Smith", address: "123 Main St", cityStateZip: "Dallas, TX 75201" };
+  const exBureauClient: ClientInfo = { ...client, fullName: "John A Smith", address: "456 Bureau Ave", cityStateZip: "Houston, TX 77001" };
+  const piSelections: PersonalInfoSelection[] = [
+    { id: "pi-1", bureau: "experian", fieldLabel: "Address", value: "456 Bureau Ave, Houston, TX 77001", reasonId: "address-never-lived" },
+    { id: "pi-2", bureau: "experian", fieldLabel: "Address", value: "789 Other St, Austin, TX 78701", reasonId: "address-never-lived" },
+  ];
+  const items: ItemSelection[] = [
+    { id: "acct-1", bureau: "experian", creditor: "TEST BANK", detail: "Collection", reasonId: "r1" },
+  ];
+  const letters = buildAffidavitInputs({
+    report: emptyReport(),
+    client: mainClient,
+    itemSelections: items,
+    personalInfoSelections: piSelections,
+    perBureauClient: { experian: exBureauClient },
+  });
+  assert(letters.length === 1, "one letter generated");
+  const piItems = letters[0]!.input.personalInfoItems;
+  assert(piItems.length === 1, "bureau header address filtered out, other kept");
+  assert(piItems[0]!.value === "789 Other St, Austin, TX 78701", "non-header address kept");
+  assert(letters[0]!.input.client.fullName === "John A Smith", "bureau-specific client name used in letter header");
+}
+
 // ── Summary ──
 
 console.log(`\n${"═".repeat(50)}`);

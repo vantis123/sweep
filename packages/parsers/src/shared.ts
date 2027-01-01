@@ -145,9 +145,19 @@ export function categorizeBureau(detail: BureauAccountDetail): AccountCategory {
   return "unknown";
 }
 
+const SUFFIXES = new Set(["JR", "SR", "II", "III", "IV", "V"]);
+const SURNAME_PARTICLES = ["DE LA", "VAN DER", "DE", "DEL", "LA", "VAN", "VON", "DA", "DI", "DOS", "DU", "ST"];
+
+function isMiddleInitial(token: string): boolean {
+  const t = token.replace(/\.$/, "");
+  return t.length === 1 && /^[A-Za-z]$/.test(t);
+}
+
 /**
  * Normalize a name from a credit report based on the platform.
- * MFSN (platform "fsn") personal-info names are "LAST FIRST [MIDDLE]" — reorder to First Middle Last.
+ * MFSN (platform "fsn") personal-info names are "LAST [MIDDLE] FIRST" — reorder to First Middle Last.
+ * Handles: single-letter middle initials, suffixes (JR/SR/II/III/IV/V),
+ * surname particles (DE, DEL, DE LA, LA, VAN, VON, DA, DI, DOS, DU, ST).
  * SmartCredit / IIQ names are already first-last — just title-case.
  */
 export function normalizeReportName(raw: string, platform: Platform): string {
@@ -159,8 +169,42 @@ export function normalizeReportName(raw: string, platform: Platform): string {
   }
 
   if (platform === "fsn") {
-    const [last, ...rest] = parts;
-    const reordered = [...rest, last!];
+    const upper = parts.map((p) => p.toUpperCase());
+
+    const suffixes: string[] = [];
+    while (upper.length > 2 && SUFFIXES.has(upper[upper.length - 1]!)) {
+      suffixes.unshift(parts.pop()!);
+      upper.pop();
+    }
+
+    let surnameLen = 1;
+    for (const particle of SURNAME_PARTICLES) {
+      const pParts = particle.split(" ");
+      if (pParts.length > upper.length - 1) continue;
+      if (pParts.every((pp, i) => upper[i] === pp)) {
+        surnameLen = pParts.length + 1;
+        break;
+      }
+    }
+
+    if (surnameLen >= parts.length) {
+      return [...parts, ...suffixes].map(titleCase).join(" ");
+    }
+
+    const surname = parts.slice(0, surnameLen);
+    const rest = parts.slice(surnameLen);
+
+    const middles: string[] = [];
+    const firsts: string[] = [];
+    for (const token of rest) {
+      if (isMiddleInitial(token)) {
+        middles.push(token);
+      } else {
+        firsts.push(token);
+      }
+    }
+
+    const reordered = [...firsts, ...middles, ...surname, ...suffixes];
     return reordered.map(titleCase).join(" ");
   }
 
@@ -170,6 +214,32 @@ export function normalizeReportName(raw: string, platform: Platform): string {
 function titleCase(word: string): string {
   if (!word) return word;
   return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+/**
+ * Compare two name strings, treating a spelled-out middle name and its initial
+ * (or a missing middle) as equivalent. Used to decide whether a name from a
+ * report's personal-info section matches the header name.
+ */
+export function namesMatchLoosely(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const na = normalizeForCompare(a);
+  const nb = normalizeForCompare(b);
+  if (na === nb) return true;
+  const pa = a.toUpperCase().split(/\s+/).filter(Boolean);
+  const pb = b.toUpperCase().split(/\s+/).filter(Boolean);
+  if (pa.length === 0 || pb.length === 0) return false;
+  const first = pa[0] === pb[0];
+  const last = pa[pa.length - 1] === pb[pb.length - 1];
+  if (!first || !last) return false;
+  if (pa.length <= 2 || pb.length <= 2) return true;
+  const midA = pa.slice(1, -1);
+  const midB = pb.slice(1, -1);
+  const shorter = midA.length <= midB.length ? midA : midB;
+  const longer = midA.length <= midB.length ? midB : midA;
+  return shorter.every((s) =>
+    longer.some((l) => l === s || (s.length === 1 && l.startsWith(s)) || (l.length === 1 && s.startsWith(l)))
+  );
 }
 
 /**

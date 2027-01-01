@@ -211,13 +211,21 @@ async function main() {
   }
 
   step(5, "Build affidavit inputs (group by bureau)");
-  // Round-robin reasons for the sake of seeing template variety in this run.
-  const itemSelections: ItemSelection[] = disputables.map((d, i) => ({
+  function reasonForItem(d: { kind: string; category: string }): string {
+    if (d.kind === "inquiry") return "unauthorized-inquiry";
+    if (d.kind === "public-record") return "public-record-not-mine";
+    const cat = d.category.toLowerCase();
+    if (cat.includes("collection")) return "collection-never-validated";
+    if (cat.includes("chargeoff") || cat.includes("charge-off")) return "chargeoff-not-mine";
+    if (cat.includes("late") || cat.includes("30") || cat.includes("60") || cat.includes("90") || cat.includes("120") || cat.includes("150")) return "inaccurate-payment-history";
+    return "not-mine";
+  }
+  const itemSelections: ItemSelection[] = disputables.map((d) => ({
     id: d.id,
     bureau: d.bureau,
     creditor: d.creditor,
     detail: d.detail,
-    reasonId: ACCOUNT_DISPUTE_REASONS[i % ACCOUNT_DISPUTE_REASONS.length].id,
+    reasonId: reasonForItem(d),
   }));
   function piReasonForField(field: string): string {
     switch (field) {
@@ -282,14 +290,6 @@ async function main() {
   console.log(`        dob:           ${client.dob}`);
   console.log(`        ssnLast4:      ${client.ssnLast4}`);
 
-  const perBureau = buildAffidavitInputs({
-    report,
-    client,
-    itemSelections,
-    personalInfoSelections: piSelections,
-  });
-  console.log(`     letters built: ${perBureau.length}  ·  bureaus:`, perBureau.map((p) => p.bureau).join(", "));
-
   function splitAddr(fullAddr: string): { address: string; cityStateZip: string } {
     const s = fullAddr.trim();
     if (!s) return { address: "", cityStateZip: "" };
@@ -302,13 +302,23 @@ async function main() {
     return { address: s, cityStateZip: "" };
   }
 
-  for (const { bureau, input } of perBureau) {
+  const perBureauClient: Partial<Record<string, typeof client>> = {};
+  for (const bureau of ["experian", "equifax", "transunion"] as const) {
     const rawBureauName = piName?.[bureau];
     const bureauName = isDashName(rawBureauName) ? firstName : normalizeReportName(rawBureauName!, report.platform);
     const bAddr = piAddr?.[bureau]?.trim() ?? "";
     const addrParts = bAddr ? splitAddr(bAddr) : { address, cityStateZip };
-    input.client = { ...input.client, fullName: bureauName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
+    perBureauClient[bureau] = { ...client, fullName: bureauName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
   }
+
+  const perBureau = buildAffidavitInputs({
+    report,
+    client,
+    itemSelections,
+    personalInfoSelections: piSelections,
+    perBureauClient: perBureauClient as any,
+  });
+  console.log(`     letters built: ${perBureau.length}  ·  bureaus:`, perBureau.map((p) => p.bureau).join(", "));
 
   step(6, "Render PDFs");
   await mkdir(outDir, { recursive: true });

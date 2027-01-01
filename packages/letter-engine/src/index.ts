@@ -10,7 +10,7 @@
  */
 
 import type { Bureau, CreditReport, Platform } from "@sweep/parsers";
-import { normalizeForCompare, normalizeReportName } from "@sweep/parsers";
+import { normalizeForCompare, normalizeReportName, namesMatchLoosely } from "@sweep/parsers";
 import { BUREAU_CONTACTS, BUREAU_ORDER } from "./bureaus.ts";
 import { reasonById } from "./reasons.ts";
 import type { AffidavitInput, AffidavitItem, AffidavitPersonalInfoItem } from "./render-affidavit.ts";
@@ -47,6 +47,7 @@ export interface BuildLettersInput {
   itemSelections: ItemSelection[];
   personalInfoSelections: PersonalInfoSelection[];
   letterDate?: string;
+  perBureauClient?: Partial<Record<Bureau, ClientInfo>>;
 }
 
 export interface PerBureauLetter {
@@ -60,7 +61,7 @@ function resolveReason(reasonId: string, customText?: string): string {
   return r ? r.text : "This item is inaccurate and must be reinvestigated under FCRA §611.";
 }
 
-function piMatchesHeader(piValue: string, client: ClientInfo, platform: Platform): boolean {
+function piMatchesHeader(piValue: string, client: ClientInfo, platform: Platform, fieldLabel?: string): boolean {
   const norm = normalizeForCompare(piValue);
   if (!norm) return false;
   const headerParts = [client.fullName, client.address, client.cityStateZip]
@@ -75,6 +76,8 @@ function piMatchesHeader(piValue: string, client: ClientInfo, platform: Platform
   const normName = normalizeForCompare(normalizeReportName(piValue, platform));
   const headerName = normalizeForCompare(client.fullName);
   if (normName && headerName && (normName === headerName || headerName.includes(normName) || normName.includes(headerName))) return true;
+  if (namesMatchLoosely(piValue, client.fullName)) return true;
+  if (namesMatchLoosely(normalizeReportName(piValue, platform), client.fullName)) return true;
   return false;
 }
 
@@ -91,6 +94,8 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
   const out: PerBureauLetter[] = [];
 
   for (const bureau of BUREAU_ORDER) {
+    const bureauClient = input.perBureauClient?.[bureau] ?? input.client;
+
     const items: AffidavitItem[] = input.itemSelections
       .filter((s) => s.bureau === bureau)
       .map((s) => ({
@@ -101,7 +106,7 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
 
     const personalInfoItems: AffidavitPersonalInfoItem[] = input.personalInfoSelections
       .filter((s) => s.bureau === bureau)
-      .filter((s) => !piMatchesHeader(s.value, input.client, input.report.platform))
+      .filter((s) => !piMatchesHeader(s.value, bureauClient, input.report.platform))
       .map((s) => ({
         fieldLabel: s.fieldLabel,
         value: s.value,
@@ -113,7 +118,7 @@ export function buildAffidavitInputs(input: BuildLettersInput): PerBureauLetter[
     out.push({
       bureau,
       input: {
-        client: input.client,
+        client: bureauClient,
         bureau: BUREAU_CONTACTS[bureau],
         date,
         items,

@@ -74,6 +74,8 @@ interface GenerateBody {
   itemSelections: ItemSelection[];
   personalInfoSelections: PersonalInfoSelection[];
   letterDate?: string;
+  /** The platform the report was pulled from (fsn, iiq, smartcredit). */
+  platform?: "fsn" | "iiq" | "smartcredit";
   /** Path to the captured credit-report PDF (from /api/pull). If supplied,
    *  /api/generate drops a copy into the client letters folder so the student
    *  has the original report alongside the dispute letters. */
@@ -306,7 +308,7 @@ app.post("/api/generate", async (req, res) => {
   try {
     const perBureau = buildAffidavitInputs({
       report: {
-        platform: "fsn",
+        platform: body.platform ?? "fsn",
         reportDate: null,
         scores: { equifax: null, experian: null, transunion: null },
         summary: { equifax: {}, experian: {}, transunion: {} },
