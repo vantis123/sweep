@@ -18,7 +18,7 @@ Round 1 disputes shouldn't take an afternoon per client. Sweep does the entire s
 - Groups every negative by bureau.
 - Three PDFs out. Print. Mail. Done.
 
-Built for Skool members running KMK-style credit repair playbooks on their own clients.
+Built for Skool members running credit repair playbooks on their own clients.
 
 ---
 

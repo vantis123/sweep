@@ -1,6 +1,6 @@
 /**
  * Dry-run simulation of what the Claude Code agent would do via the MCP server.
- * Calls the same extract logic, applies Phillip's dispute-selection rules with
+ * Calls the same extract logic, applies the dispute-selection rules with
  * the kind of reasoning an agent would do (notably: filter self-reported,
  * notice cross-contamination patterns, dedupe within a bureau), then
  * generates the 3 letters.
@@ -104,9 +104,9 @@ async function main() {
   console.log(`║  AGENT DRY RUN — simulating Claude Code via MCP server     ║`);
   console.log(`╚════════════════════════════════════════════════════════════╝`);
 
-  const htmlPath = "/Users/Krownz/.sweep/stepper/kelly-report.html";
-  const clientName = "Kelly Michonda";
-  const clientSlug = "kelly-michonda";
+  const htmlPath = process.argv[2] || "./test-data/sample-report.html";
+  const clientName = "Sample Client";
+  const clientSlug = "sample-client";
 
   // ── STEP 1: agent calls sweep_extract_accounts ─────────────────────
   console.log(`\n  [Agent] Calling sweep_extract_accounts on ${htmlPath}`);
@@ -125,8 +125,8 @@ async function main() {
   }
   console.log(`  [Tool result] ${listings.length} listings extracted (${listings.filter((l) => l.isSelfReported).length} self-reported)`);
 
-  // ── STEP 2: agent reasoning — apply Phillip's rules ────────────────
-  console.log(`\n  [Agent reasoning] Applying Phillip's dispute-selection rules:`);
+  // ── STEP 2: agent reasoning — apply dispute-selection rules ────────────────
+  console.log(`\n  [Agent reasoning] Applying dispute-selection rules:`);
   console.log(`    1. Each listing independent — no cross-listing merging`);
   console.log(`    2. Per-bureau status independence — only dispute bureau where listing is negative`);
   console.log(`    3. Self-reported items — only if Account/Payment Status explicitly negative`);

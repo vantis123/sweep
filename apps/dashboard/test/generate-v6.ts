@@ -50,7 +50,7 @@ function isBureauColumnNegative(d: Record<string, string>, creditor: string = ""
   if (blob.includes("foreclosure")) return { negative: true, category: "foreclosure" };
   if (blob.includes("repossession")) return { negative: true, category: "repossession" };
   if (blob.includes("bankruptcy")) return { negative: true, category: "bankruptcy" };
-  // Late history: ONLY dispute on CLOSED accounts (Phillip's rule: open lates skipped)
+  // Late history: ONLY dispute on CLOSED accounts (open lates skipped per dispute rules)
   for (const re of LATE_PATTERNS) {
     if (re.test(blob)) {
       if (status === "open" || status === "current") return { negative: false, category: "" };

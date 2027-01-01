@@ -1,7 +1,7 @@
 import { extractIIQAccounts } from "@sweep/parsers";
 import { readFileSync } from "node:fs";
 
-const html = readFileSync("/Users/Krownz/.sweep/validate/iiq-scadia-fuller-1779564590355.html", "utf8");
+const html = readFileSync(process.argv[2] || "./test-data/iiq-sample.html", "utf8");
 const ext = extractIIQAccounts(html);
 console.log(`Total accounts: ${ext.accounts.length}`);
 

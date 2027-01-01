@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 
 const dir = resolve(homedir(), ".sweep", "validate");
 const htmls = readdirSync(dir)
-  .filter((f) => f.startsWith("iiq-rendered-jashard") && f.endsWith(".html"))
+  .filter((f) => f.startsWith("iiq-rendered-") && f.endsWith(".html"))
   .map((f) => ({ name: f, path: resolve(dir, f), mtime: statSync(resolve(dir, f)).mtimeMs }))
   .sort((a, b) => b.mtime - a.mtime);
 if (htmls.length === 0) { console.error("no html"); process.exit(1); }

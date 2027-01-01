@@ -10,7 +10,7 @@
  *   sweep_generate_letters    client info + per-bureau dispute selections → 3 dispute letter PDFs
  *
  * Add to ~/.claude/mcp.json:
- *   { "mcpServers": { "sweep": { "command": "node", "args": ["/Users/Krownz/sweep/apps/mcp-server/src/index.ts"] } } }
+ *   { "mcpServers": { "sweep": { "command": "node", "args": ["<path-to-sweep>/apps/mcp-server/src/index.ts"] } } }
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -27,7 +27,8 @@ import {
   parseIIQPdf,
   listIIQPdfDisputes,
 } from "@sweep/parsers";
-import { captureIIQ } from "@sweep/playwright-flows";
+import { captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
+import { parseSmartCredit, looksLikeSmartCredit3B } from "@sweep/parsers";
 import {
   BUREAU_CONTACTS,
   ACCOUNT_DISPUTE_REASONS,
@@ -51,7 +52,7 @@ const server = new McpServer(
   { name: "sweep", version: "0.0.1" },
   {
     instructions: [
-      "Sweep is Arvantis Tech's dispute-letter agent. It logs into a client's",
+      "Sweep is a dispute-letter agent. It logs into a client's",
       "IdentityIQ account, renders the 3-bureau credit report as a PDF (via",
       "page.pdf() after clicking 'Print this page'), extracts every account,",
       "and generates three Affidavit of Truth dispute letters (one per bureau)",
@@ -143,6 +144,65 @@ server.registerTool(
   }
 );
 
+// ───────────── Tool 1b: sweep_pull_smartcredit_report ─────────────────
+
+server.registerTool(
+  "sweep_pull_smartcredit_report",
+  {
+    title: "Pull SmartCredit credit report",
+    description:
+      "Logs into SmartCredit in a real browser (headed by default), navigates to the " +
+      "/reports/3b page, captures the full 3-bureau credit report text. Returns parsed " +
+      "report data with scores, accounts, and personal info.",
+    inputSchema: {
+      username: z.string().describe("SmartCredit login email/username"),
+      password: z.string().describe("SmartCredit password"),
+      headed: z.boolean().default(true).describe("Show browser (recommended)"),
+      sandboxDir: z.string().optional().describe(`Where to save files (default: ${DEFAULT_SANDBOX})`),
+    },
+  },
+  async (args) => {
+    const sandboxDir = args.sandboxDir ?? DEFAULT_SANDBOX;
+    await mkdir(sandboxDir, { recursive: true });
+    const cap = await captureSmartCredit({
+      username: args.username,
+      password: args.password,
+      headed: args.headed,
+      sandboxDir,
+    });
+    if (!cap.ok || cap.text.length === 0) {
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            ok: false,
+            error: cap.error ?? "Empty capture — login may have failed.",
+            warnings: cap.warnings,
+          }, null, 2),
+        }],
+      };
+    }
+    const report = parseSmartCredit(cap.text);
+    return {
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          ok: true,
+          platform: "smartcredit",
+          textLength: cap.text.length,
+          scores: report.scores,
+          totalAccounts: report.accounts.length,
+          totalNegative: report.accounts.filter(a => a.isNegative).length,
+          personalInfo: report.personalInfo,
+          accounts: report.accounts,
+          warnings: cap.warnings,
+          reportUrl: cap.reportUrl,
+        }, null, 2),
+      }],
+    };
+  }
+);
+
 // ───────────── Tool 2: sweep_extract_accounts ────────────────────────
 //   Parses the IIQ credit-report PDF (rendered via page.pdf() after clicking
 //   "Print this page") into structured per-account, per-bureau data. Uses
@@ -161,8 +221,7 @@ server.registerTool(
       "'Derogatory', Payment Status 'Chargeoff/Late N Days', Comments, AND the " +
       "Two-Year payment-history grid. Cross-bureau propagation: if any bureau is " +
       "negative, all bureaus where the account is reporting get marked negative. " +
-      "Deferments (student loans in 'Payment deferred') are excluded per Phillip's " +
-      "rule.",
+      "Deferments (student loans in 'Payment deferred') are excluded.",
     inputSchema: {
       pdfPath: z.string().describe("Path to the rendered credit-report PDF"),
     },
@@ -225,7 +284,7 @@ server.registerTool(
       "Each letter is an Affidavit of Truth that includes the FCRA §605B statute and a breach " +
       "screenshot bundled in. Returns the PDF paths.",
     inputSchema: {
-      clientSlug: z.string().describe("Used as folder name under letters/ (e.g., 'kelly-michonda')"),
+      clientSlug: z.string().describe("Used as folder name under letters/ (e.g., 'jane-smith')"),
       client: ClientInfoSchema,
       perBureauDisputes: z.array(PerBureauDisputeSchema),
       letterDate: z.string().optional().describe("Defaults to today"),

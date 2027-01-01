@@ -1,11 +1,11 @@
 import { extractIIQAccounts } from "@sweep/parsers";
 import { readFileSync } from "node:fs";
 
-const html = readFileSync("/Users/Krownz/.sweep/validate/iiq-jashard-nelson-1779584592887.html", "utf8");
+const html = readFileSync(process.argv[2] || "./test-data/iiq-sample.html", "utf8");
 const extraction = extractIIQAccounts(html);
 console.log(`Total accounts: ${extraction.accounts.length}\n`);
 
-// Show ALL fields for accounts Drive flagged as late (Jashard's Round 13):
+// Show ALL fields for accounts flagged as late:
 // DPT ED/AIDV, HUGHES FCU, DISCOVERCARD, AFFIRM INC, CBNA
 const targets = ["DPT ED/AIDV", "HUGHES FCU", "DISCOVERCARD", "AFFIRM INC", "CBNA"];
 for (const a of extraction.accounts) {

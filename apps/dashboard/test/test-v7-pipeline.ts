@@ -1,5 +1,5 @@
 /**
- * Test the full v7 pipeline end-to-end on Kelly's existing HTML:
+ * Test the full v7 pipeline end-to-end on a sample HTML report:
  *   extractIIQAccounts → listIIQDisputes → render 3 letters
  *
  *   npx tsx apps/dashboard/test/test-v7-pipeline.ts
@@ -22,7 +22,7 @@ const BREACH_IMAGE_PATH = resolve(TEMPLATES_DIR, "breach-screenshot.png");
 const LETTERS_DIR = resolve(REPO_ROOT, "letters");
 
 async function main() {
-  const htmlPath = "/Users/Krownz/.sweep/stepper/kelly-report.html";
+  const htmlPath = process.argv[2] || "./test-data/sample-report.html";
   console.log(`\n  v7 PIPELINE TEST — ${htmlPath}\n`);
 
   const html = await readFile(htmlPath, "utf8");
@@ -38,8 +38,8 @@ async function main() {
   console.log(`  Accounts:     ${extraction.accounts.length}`);
   console.log(`  Disputes:     TU=${counts.transunion}  EX=${counts.experian}  EQ=${counts.equifax}`);
 
-  const clientName = "Kelly Michonda V7";
-  const clientSlug = "kelly-michonda-v7";
+  const clientName = "Sample Client V7";
+  const clientSlug = "sample-client-v7";
   const outDir = resolve(LETTERS_DIR, clientSlug);
   await mkdir(outDir, { recursive: true });
   const ts = Date.now();

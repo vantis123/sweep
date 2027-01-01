@@ -2,7 +2,7 @@
  * Live-pull validation. For each named client, hit the actual monitoring portal
  * (IIQ or FSN) via the same playwright flows Bank uses, run the appropriate
  * parser, and dump per-bureau negatives to JSON so we can eyeball-diff against
- * Phillip's Drive Client Files.
+ * the known-good Client Files.
  *
  *   SUPABASE_URL=... SUPABASE_KEY=... \
  *     NAMES='client-name-1,client-name-2,...' \

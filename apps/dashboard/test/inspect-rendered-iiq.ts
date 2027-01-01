@@ -1,7 +1,7 @@
 import { extractIIQAccounts } from "@sweep/parsers";
 import { readFileSync } from "node:fs";
 
-const html = readFileSync("/Users/Krownz/.sweep/validate/iiq-rendered-jashard-nelson-1779588293029.html", "utf8");
+const html = readFileSync(process.argv[2] || "./test-data/iiq-rendered-sample.html", "utf8");
 console.log(`HTML size: ${html.length} chars`);
 
 // Look for payment-history rendered text

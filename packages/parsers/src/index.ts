@@ -20,6 +20,7 @@ export { parseFSN } from "./fsn.ts";
 export { parseFSNLegacy, looksLikeFSNLegacy } from "./fsn-legacy.ts";
 export { parseFSNPDF, isFSNPdfFormat } from "./fsn-pdf.ts";
 export { parseFSN3B, looksLikeFSN3B } from "./fsn-3b.ts";
+export { parseSmartCredit, looksLikeSmartCredit3B } from "./smartcredit.ts";
 
 // v7 IIQ HTML extractor — production parser for IIQ "Download this report" HTML
 export { extractIIQAccounts, listIIQDisputes } from "./iiq-html.ts";

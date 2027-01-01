@@ -1,5 +1,5 @@
 /**
- * Compare v6 per-bureau disputes against Phillip's Client File / Deletion Report.
+ * Compare v6 per-bureau disputes against the known-good Client File / Deletion Report.
  *
  *   npx tsx apps/dashboard/test/compare-v6-to-gold.ts
  */
@@ -58,7 +58,7 @@ const GOLD: Record<string, string[]> = {
 const norm = (s: string) => s.toUpperCase().replace(/\s+/g, " ").trim();
 
 async function main() {
-  const path = "/Users/Krownz/.sweep/stepper/kelly-report-listings-v6.json";
+  const path = process.argv[2] || "./test-data/sample-report-listings-v6.json";
   const v6 = JSON.parse(await readFile(path, "utf8"));
 
   for (const bureau of ["experian", "equifax", "transunion"] as const) {

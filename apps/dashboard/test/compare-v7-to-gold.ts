@@ -1,11 +1,11 @@
 /**
- * Compare v7 per-bureau disputes against Phillip's deletion report.
+ * Compare v7 per-bureau disputes against the known-good deletion report.
  * Matches by account number prefix (handles bureau-specific name variants).
  */
 
 import { readFile } from "node:fs/promises";
 
-// Gold list with the expected account numbers and the canonical name Phillip uses
+// Gold list with the expected account numbers and canonical creditor names
 const GOLD: Record<string, Array<{ name: string; acctPrefix: string }>> = {
   experian: [
     { name: "LVNV FUNDING (Original Creditor: 10 JUST ENERGY TEXAS LP)", acctPrefix: "77120" },
@@ -58,7 +58,7 @@ const GOLD: Record<string, Array<{ name: string; acctPrefix: string }>> = {
 const normAcct = (s: string) => (s || "").replace(/[*\s]/g, "");
 
 async function main() {
-  const v7 = JSON.parse(await readFile("/Users/Krownz/.sweep/stepper/kelly-report-accounts-v7.json", "utf8"));
+  const v7 = JSON.parse(await readFile(process.argv[2] || "./test-data/sample-report-accounts-v7.json", "utf8"));
   for (const bureau of ["experian", "equifax", "transunion"] as const) {
     const gold = GOLD[bureau]!;
     const items = v7.accounts.filter((a: any) => a.perBureauNegative[bureau].negative);

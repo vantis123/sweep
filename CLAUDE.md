@@ -1,6 +1,6 @@
 # Sweep — Project Operating Rules (for Claude)
 
-Sister product to Bank. Standalone product repo, separate from the Arvantis Tech main repo. Built for distribution to credit pros via Phillip's Skool mentorship community.
+Sister product to Bank. Standalone product repo. Built for distribution to credit pros via a Skool mentorship community.
 
 ## What Sweep is
 
@@ -39,21 +39,20 @@ A local-first tool that:
 
 ## Letter posture
 
-The Affidavit of Truth template takes a §605B identity-theft posture. Phillip teaches students to file an FTC identitytheft.gov report alongside mailing these letters, so the "Identity Theft Report attached" claim in the affidavit is honest. Do NOT soften the language without explicit direction.
+The Affidavit of Truth template takes a §605B identity-theft posture. Students file an FTC identitytheft.gov report alongside mailing these letters, so the "Identity Theft Report attached" claim in the affidavit is honest. Do NOT soften the language without explicit direction.
 
-## Phillip's communication style
+## Communication style
 
 - Casual, fast, action-oriented
-- Hates over-explanation and walls of text
-- Hates unsolicited additions (deliver what was asked, stop)
-- Hates dashes in copy (use periods or commas) — applies to letter copy too
-- Wants the dumb-simple fix first, not the engineering rewrite
-- Speaks via voice-to-text often — interpret loose punctuation generously
+- No over-explanation or walls of text
+- No unsolicited additions (deliver what was asked, stop)
+- No dashes in copy (use periods or commas) — applies to letter copy too
+- Dumb-simple fix first, not the engineering rewrite
 
-## Hard rules from prior conversations
+## Hard rules
 
 - No backwards-compatibility shims, no half-finished implementations
 - No comments unless the WHY is non-obvious
 - No documentation files unless explicitly requested
-- Investigate WITH Phillip before editing — don't rapid-fire guess-edits during debug
+- Investigate before editing — don't rapid-fire guess-edits during debug
 - Verify each fix takes effect before layering more

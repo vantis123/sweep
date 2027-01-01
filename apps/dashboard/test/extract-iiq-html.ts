@@ -1,5 +1,5 @@
 /**
- * IIQ HTML extractor — v6 (per Phillip's exact rule).
+ * IIQ HTML extractor — v6 (per the dispute-selection rules).
  *
  * Rule: each (sub_header, table) pair in the HTML is its OWN account/listing.
  *       No merging across listings, no canonicalizing names. For each listing,
@@ -48,8 +48,7 @@ function isBureauColumnNegative(d: Record<string, string>, creditor: string = ""
   const hasSubstance = Boolean(d["Account #"] || d["Account Number"] || d["Account Status"] || d["Payment Status"]);
   if (!hasSubstance) return { negative: false, category: "" };
 
-  // Per Phillip's highlighted PDF (SPRINGOAKS / 2026-05-23): the fields that
-  // signal "this bureau column is negative" are:
+  // The fields that signal "this bureau column is negative" are:
   //   - Account Type - Detail (e.g., "Collection", "Chargeoff")
   //   - Account Status (e.g., "Derogatory")
   //   - Payment Status (e.g., "Late 120 Days", "Collection/Chargeoff")
@@ -69,7 +68,7 @@ function isBureauColumnNegative(d: Record<string, string>, creditor: string = ""
     ? `${status} ${pmtStatus}` // strict — status/pmt only
     : `${status} ${pmtStatus} ${comments} ${typeDetail}`;
 
-  // Phillip's rule: collections, chargeoffs, foreclosures, repos, bankruptcies
+  // Collections, chargeoffs, foreclosures, repos, bankruptcies
   // are ALWAYS disputed regardless of open/closed status.
   if (blob.includes("charge") && blob.includes("off")) return { negative: true, category: "chargeoff" };
   if (blob.includes("collection")) return { negative: true, category: "collection" };
@@ -77,7 +76,7 @@ function isBureauColumnNegative(d: Record<string, string>, creditor: string = ""
   if (blob.includes("repossession")) return { negative: true, category: "repossession" };
   if (blob.includes("bankruptcy")) return { negative: true, category: "bankruptcy" };
   // Late-payment categories: dispute ONLY if the account is CLOSED.
-  // "Open account with late payment history" is explicitly skipped per Phillip.
+  // "Open account with late payment history" is explicitly skipped.
   for (const re of LATE_PATTERNS) {
     if (re.test(blob)) {
       const accountIsOpen = status === "open" || status.includes("open ") || status === "current";

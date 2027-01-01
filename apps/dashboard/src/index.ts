@@ -17,11 +17,12 @@ import { existsSync } from "node:fs";
 
 import {
   parseFSNAny,
+  parseSmartCredit,
   parseIIQPdf,
   listIIQPdfDisputes,
 } from "@sweep/parsers";
 import { readFile } from "node:fs/promises";
-import { captureFSN, captureIIQ } from "@sweep/playwright-flows";
+import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
   PERSONAL_INFO_DISPUTE_REASONS,
@@ -55,7 +56,7 @@ app.use(express.static(PUBLIC_DIR));
 app.use("/letters", express.static(LETTERS_DIR));
 
 interface PullBody {
-  platform: "fsn" | "iiq";
+  platform: "fsn" | "iiq" | "smartcredit";
   username: string;
   password: string;
   last4?: string;
@@ -97,7 +98,7 @@ app.post("/api/pull", async (req, res) => {
   await mkdir(SANDBOX_DIR, { recursive: true });
 
   try {
-    const captureFn = body.platform === "fsn" ? captureFSN : captureIIQ;
+    const captureFn = body.platform === "smartcredit" ? captureSmartCredit : body.platform === "fsn" ? captureFSN : captureIIQ;
     const cap = await captureFn({
       username: body.username,
       password: body.password,
@@ -177,6 +178,38 @@ app.post("/api/pull", async (req, res) => {
           // login form (we already have it in `body.last4`).
           ssnLast4: body.last4 ?? "",
         },
+      });
+    }
+
+    // SmartCredit branch: dedicated parser
+    if (body.platform === "smartcredit") {
+      const report = parseSmartCredit(cap.text);
+      const totalAccounts = report.accounts.length;
+      if (totalAccounts === 0) {
+        return res.status(200).json({
+          ok: false,
+          stage: "empty-parse",
+          error: "The captured SmartCredit page does not contain a parseable credit report.",
+          warnings: cap.warnings,
+        });
+      }
+      const disputables = listDisputables(report);
+      const personalInfoCandidates = listPersonalInfo(report);
+      const prefilledClient = prefillClient(report, (body.clientName ?? "").trim());
+      if (!prefilledClient.ssnLast4 && body.last4) prefilledClient.ssnLast4 = body.last4;
+      return res.json({
+        ok: true,
+        clientSlug: slug(prefilledClient.fullName || body.clientName || ""),
+        capturedReportPath: cap.pdfPath,
+        report: {
+          platform: report.platform,
+          reportDate: report.reportDate,
+          scores: report.scores,
+          summary: report.summary,
+        },
+        disputables,
+        personalInfoCandidates,
+        prefilledClient,
       });
     }
 

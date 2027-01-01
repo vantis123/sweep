@@ -1,6 +1,6 @@
 /**
- * Compare Sweep's filtered disputables (via v2 sub_header walker + Phillip's
- * filter rules) against the gold-standard list for Kelly.
+ * Compare Sweep's filtered disputables (via v2 sub_header walker + the
+ * dispute-selection rules) against the gold-standard list.
  */
 
 import { readFile } from "node:fs/promises";
@@ -140,7 +140,7 @@ async function extractAccounts(htmlPath: string): Promise<Account[]> {
 }
 
 async function main() {
-  const accounts = await extractAccounts("/Users/Krownz/.sweep/stepper/kelly-report.html");
+  const accounts = await extractAccounts(process.argv[2] || "./test-data/sample-report.html");
   // DEBUG — dump LVNV (Just Energy) per-bureau to see what compare-to-gold's extractor produces
   console.log(`\n  === LVNV (Just Energy) extracted by compare-to-gold's inline extractor ===`);
   for (const a of accounts) {

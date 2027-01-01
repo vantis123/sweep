@@ -1,5 +1,5 @@
 /**
- * Render Kelly's IIQ HTML report, screenshot the problem accounts, dump my
+ * Render an IIQ HTML report, screenshot the problem accounts, dump
  * extracted JSON next to each screenshot. Visual cross-check.
  *
  *   npx tsx apps/dashboard/test/screenshot-vs-parse.ts
@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { homedir } from "node:os";
 
 const STEPS_DIR = resolve(homedir(), ".sweep", "stepper");
-const HTML_PATH = resolve(STEPS_DIR, "kelly-report.html");
+const HTML_PATH = process.argv[2] || resolve(STEPS_DIR, "sample-report.html");
 
 const PROBLEM_ACCOUNTS = [
   "SYN/FIRSTDIG",
