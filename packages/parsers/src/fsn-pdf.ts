@@ -148,13 +148,15 @@ export function parseFSNPDFPositioned(text: string, positionedItems?: Positioned
 
   if (positionedItems && positionedItems.length > 0) {
     extractPersonalInfoPositioned(positionedItems, report);
-    backfillPersonalInfo(report);
-    const hasAnyPI = report.personalInfo.name || report.personalInfo.currentAddress;
-    if (!hasAnyPI) {
+    const hasName = report.personalInfo.name?.equifax || report.personalInfo.name?.experian || report.personalInfo.name?.transunion;
+    const hasAddr = report.personalInfo.currentAddress?.equifax || report.personalInfo.currentAddress?.experian || report.personalInfo.currentAddress?.transunion;
+    if (!hasName || !hasAddr) {
       extractPersonalInfo(lines, report);
     }
+    backfillPersonalInfo(report);
   } else {
     extractPersonalInfo(lines, report);
+    backfillPersonalInfo(report);
   }
 
   extractInquiries(lines, report);
@@ -681,7 +683,10 @@ function splitPIValues(rest: string, field: PIField): string[] {
 
   if (field === "ssnLast4") {
     const m = rest.match(/(?:x{3,}\s*\d{4}|\*{3}[-*]*\d{4}|N\/A)/gi);
-    if (m && m.length >= 3) return m.map(s => s.trim());
+    if (m && m.length >= 3) return m.map(s => {
+      const digits = s.match(/\d{4}$/);
+      return digits ? digits[0] : s.trim();
+    });
   }
   if (field === "birthYear") {
     const m = rest.match(/(?:[A-Z][a-z]{2,8}\s+\d{1,2},\s*\d{4}|\d{1,2}\/\d{1,2}\/\d{4}|\d{4}|N\/A|-+)/gi);
@@ -1037,17 +1042,29 @@ function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditRe
   report.personalInfo = info;
 }
 
+function pickMailingAddress(report: CreditReport): string {
+  const addr = report.personalInfo.currentAddress;
+  if (!addr) return "";
+  const vals = [addr.equifax, addr.experian, addr.transunion].filter(Boolean) as string[];
+  if (vals.length === 0) return "";
+  const freq = new Map<string, number>();
+  for (const v of vals) freq.set(v, (freq.get(v) ?? 0) + 1);
+  let best = vals[0];
+  let bestCount = 0;
+  for (const [v, c] of freq) { if (c > bestCount) { best = v; bestCount = c; } }
+  return best;
+}
+
 function backfillPersonalInfo(report: CreditReport): void {
   const pi = report.personalInfo;
+  const fallback: Record<string, string> = {};
   for (const field of ["name", "currentAddress", "birthYear", "ssnLast4", "employer", "phone"] as PIField[]) {
     const entry = pi[field];
     if (!entry) continue;
-    const nonEmpty = entry.equifax || entry.experian || entry.transunion || "";
-    if (!nonEmpty) continue;
-    for (const b of BUREAUS) {
-      if (!entry[b]) entry[b] = nonEmpty;
-    }
+    fallback[field] = entry.equifax || entry.experian || entry.transunion || "";
   }
+  (report as any)._headerFallback = fallback;
+  (report as any)._mailingAddress = pickMailingAddress(report);
 }
 
 // ── Inquiry extraction ──────────────────────────────────────────

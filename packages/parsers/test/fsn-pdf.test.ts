@@ -352,7 +352,7 @@ assert(skReport.personalInfo.name !== undefined, `name parsed (got ${JSON.string
 assert(skReport.personalInfo.birthYear !== undefined, `DOB parsed (got ${JSON.stringify(skReport.personalInfo.birthYear)})`);
 assert(skReport.personalInfo.ssnLast4 !== undefined, `SSN parsed (got ${JSON.stringify(skReport.personalInfo.ssnLast4)})`);
 assert(skReport.personalInfo.birthYear?.equifax === "May 01, 2000", `EQ DOB = ${skReport.personalInfo.birthYear?.equifax}`);
-assert(skReport.personalInfo.ssnLast4?.equifax === "xxxxx 9999", `EQ SSN = ${skReport.personalInfo.ssnLast4?.equifax}`);
+assert(skReport.personalInfo.ssnLast4?.equifax === "9999", `EQ SSN = ${skReport.personalInfo.ssnLast4?.equifax}`);
 
 console.log("\n  Skeleton address (text-only fallback gives empty for unsplittable):");
 const skAddr = skReport.personalInfo.currentAddress?.equifax ?? "";

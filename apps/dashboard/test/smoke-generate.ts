@@ -141,14 +141,24 @@ async function main() {
   }));
 
   // Dispute one address per bureau where the report has one.
+  function piReasonForField(field: string): string {
+    switch (field) {
+      case "currentAddress": case "previousAddress": return "address-never-lived";
+      case "name": return "not-my-name";
+      case "employer": return "not-my-employer";
+      case "birthYear": return "wrong-dob";
+      case "phone": return "wrong-phone";
+      default: return "address-never-lived";
+    }
+  }
   const piSelections: PersonalInfoSelection[] = piCandidates
     .filter((c) => c.field === "currentAddress")
-    .map((c, i) => ({
+    .map((c) => ({
       id: c.id,
       bureau: c.bureau,
       fieldLabel: "Current address",
       value: c.value,
-      reasonId: PERSONAL_INFO_DISPUTE_REASONS[i % PERSONAL_INFO_DISPUTE_REASONS.length].id,
+      reasonId: piReasonForField(c.field),
     }));
 
   const perBureau = buildAffidavitInputs({

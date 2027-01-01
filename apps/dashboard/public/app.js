@@ -176,7 +176,16 @@
       piTbody.innerHTML = '<tr><td colspan="5" class="empty">No personal info entries found on this report.</td></tr>';
       return;
     }
-    const defaultReason = state.personalInfoReasons[0]?.id || '';
+    function piReasonForField(field) {
+      switch (field) {
+        case 'currentAddress': case 'previousAddress': return 'address-never-lived';
+        case 'name': return 'not-my-name';
+        case 'employer': return 'not-my-employer';
+        case 'birthYear': return 'wrong-dob';
+        case 'phone': return 'wrong-phone';
+        default: return state.personalInfoReasons[0]?.id || '';
+      }
+    }
     piTbody.innerHTML = state.personalInfoCandidates.map((item) => {
       const bureauLabel = state.bureauContacts[item.bureau]?.displayName || cap(item.bureau);
       return `
@@ -185,7 +194,7 @@
           <td>${escapeHtml(FIELD_LABELS[item.field] || item.field)}</td>
           <td class="cell-value">${escapeHtml(item.value || '')}</td>
           <td class="bureau-col">${escapeHtml(bureauLabel)}</td>
-          <td>${reasonSelectHtml(item.id, state.personalInfoReasons, defaultReason)}</td>
+          <td>${reasonSelectHtml(item.id, state.personalInfoReasons, piReasonForField(item.field))}</td>
         </tr>
       `;
     }).join('');

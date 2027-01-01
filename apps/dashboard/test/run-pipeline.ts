@@ -219,14 +219,24 @@ async function main() {
     detail: d.detail,
     reasonId: ACCOUNT_DISPUTE_REASONS[i % ACCOUNT_DISPUTE_REASONS.length].id,
   }));
+  function piReasonForField(field: string): string {
+    switch (field) {
+      case "currentAddress": case "previousAddress": return "address-never-lived";
+      case "name": return "not-my-name";
+      case "employer": return "not-my-employer";
+      case "birthYear": return "wrong-dob";
+      case "phone": return "wrong-phone";
+      default: return "address-never-lived";
+    }
+  }
   const piSelections: PersonalInfoSelection[] = piCandidates
     .filter((c) => c.field === "currentAddress" || c.field === "previousAddress")
-    .map((c, i) => ({
+    .map((c) => ({
       id: c.id,
       bureau: c.bureau,
       fieldLabel: c.field === "currentAddress" ? "Current address" : "Previous address",
       value: c.value,
-      reasonId: PERSONAL_INFO_DISPUTE_REASONS[i % PERSONAL_INFO_DISPUTE_REASONS.length].id,
+      reasonId: piReasonForField(c.field),
     }));
 
   const piName = report.personalInfo.name;
@@ -249,7 +259,8 @@ async function main() {
     }
   }
   const ssn4 = report.personalInfo.ssnLast4;
-  const ssnLast4 = ssn4?.experian ?? ssn4?.equifax ?? ssn4?.transunion ?? "";
+  const rawSsn = ssn4?.experian ?? ssn4?.equifax ?? ssn4?.transunion ?? "";
+  const ssnLast4 = rawSsn.match(/\d{4}$/)?.[0] ?? rawSsn;
   const birthYear =
     report.personalInfo.birthYear?.experian ??
     report.personalInfo.birthYear?.equifax ??
