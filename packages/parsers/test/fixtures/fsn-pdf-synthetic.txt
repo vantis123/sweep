@@ -1,0 +1,147 @@
+Three Bureau Credit Report
+Client Name | Dec 15, 2026
+
+Table of Contents
+
+1. Report Summary   1
+2. Revolving Accounts   3
+2.1 Capital One   5
+2.2 Chase   6
+3. Mortgage Accounts   7
+4. Installment Accounts   8
+5. Other Accounts   9
+9. Inquiries   10
+11. Collections   12
+
+Equifax Experian TransUnion
+Consumer Statements 0 0 0
+Personal Information 1 1 1
+Inquiries 3 2 1
+Public Records 0 0 0
+Collections 1 1 0
+
+Equifax1
+682
+Fair
+Experian1
+710
+Good
+TransUnion1
+695
+Fair
+
+Account Type Open With Balance Total Balance Available Credit Limit Debt-To-Credit Payment
+Revolving 2 1 $1,500 $3,000 $5,000 30% $50
+Mortgage N/A N/A N/A N/A N/A N/A N/A
+Installment N/A N/A N/A N/A N/A N/A N/A
+Other N/A N/A N/A N/A N/A N/A N/A
+Total 2 1 $1,500 $3,000 $5,000 30% $50
+
+Account Type Open With Balance Total Balance Available Credit Limit Debt-To-Credit Payment
+Revolving 2 1 $1,600 $3,100 $5,200 31% $55
+Mortgage N/A N/A N/A N/A N/A N/A N/A
+Installment N/A N/A N/A N/A N/A N/A N/A
+Other N/A N/A N/A N/A N/A N/A N/A
+Total 2 1 $1,600 $3,100 $5,200 31% $55
+
+Account Type Open With Balance Total Balance Available Credit Limit Debt-To-Credit Payment
+Revolving 1 1 $1,200 $2,800 $4,500 27% $45
+Mortgage N/A N/A N/A N/A N/A N/A N/A
+Installment N/A N/A N/A N/A N/A N/A N/A
+Other N/A N/A N/A N/A N/A N/A N/A
+Total 1 1 $1,200 $2,800 $4,500 27% $45
+
+2.1 Capital One (OPEN)
+Account Number 1234-XXXX 1234-XXXX N/A
+Account Status Open Open N/A
+Credit Limit $3,000 $3,200 N/A
+Reported Balance $1,500 $1,600 N/A
+Date Opened Jan 15, 2022 Jan 15, 2022 N/A
+Collection Account 0 0 N/A
+Charge Off 0 0 N/A
+
+2.2 Chase
+Account Number 5678-XXXX 5678-XXXX 5678-XXXX
+Account Status Open Open Open
+Credit Limit $2,000 $2,000 $4,500
+Reported Balance $0 $0 $1,200
+Date Opened Mar 10, 2021 Mar 10, 2021 Mar 10, 2021
+Collection Account 0 0 0
+Charge Off 0 0 0
+
+4.1 Auto Loan Corp (CHARGE-OFF)
+Account Number 9999-XXXX 9999-XXXX N/A
+Account Status Charge Off Charge Off N/A
+Reported Balance $5,200 $5,200 N/A
+Charge Off Amount $5,200 $5,200 N/A
+Collection Account 0 0 N/A
+Charge Off 1 1 N/A
+
+7. Personal Information
+
+Name
+Equifax
+SAMPLE CLIENT
+Experian
+SAMPLE CLIENT
+TransUnion
+SAMPLE CLIENT
+
+Date of Birth
+Equifax
+1990
+Experian
+1990
+TransUnion
+1990
+
+Current Address
+Equifax
+123 MAIN ST
+ANYTOWN, TX 75001
+Experian
+123 MAIN ST
+ANYTOWN, TX 75001
+TransUnion
+123 MAIN ST
+ANYTOWN, TX 75001
+
+9. Inquiries
+
+Hard Inquiries
+
+Equifax
+
+Date Company Address
+Jun 15, 2026  Capital One  Richmond, VA
+Mar 02, 2026  Discover Financial  Riverwoods, IL
+Jan 10, 2026  Synchrony Bank  Stamford, CT
+
+Experian
+
+Date Company Address
+Jun 15, 2026  Capital One  Richmond, VA
+Apr 20, 2026  Wells Fargo  San Francisco, CA
+
+TransUnion
+
+Date Company Address
+Jun 15, 2026  Capital One  Richmond, VA
+
+Soft Inquiries
+
+Equifax
+
+Date Company Address
+Dec 01, 2026  LexisNexis  Atlanta, GA
+
+11. Collections
+
+TransUnion
+Date Reported: Sep 01, 2026
+Agency Client: MIDLAND CREDIT
+Equifax
+Date Reported: Sep 05, 2026
+Agency Client: MIDLAND CREDIT
+
+12. Public Records
