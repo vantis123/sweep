@@ -11,7 +11,8 @@
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseFSNPDF, isFSNPdfFormat } from "../src/fsn-pdf.ts";
+import { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat } from "../src/fsn-pdf.ts";
+import type { PositionedItem } from "../src/fsn-pdf.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixture = readFileSync(
@@ -353,17 +354,14 @@ assert(skReport.personalInfo.ssnLast4 !== undefined, `SSN parsed (got ${JSON.str
 assert(skReport.personalInfo.birthYear?.equifax === "May 01, 2000", `EQ DOB = ${skReport.personalInfo.birthYear?.equifax}`);
 assert(skReport.personalInfo.ssnLast4?.equifax === "xxxxx 9999", `EQ SSN = ${skReport.personalInfo.ssnLast4?.equifax}`);
 
-console.log("\n  Skeleton address (current, not former):");
+console.log("\n  Skeleton address (text-only fallback gives empty for unsplittable):");
 const skAddr = skReport.personalInfo.currentAddress?.equifax ?? "";
-assert(skAddr.length > 15, `EQ address includes city/zip (got "${skAddr}")`);
-assert(!/Former/i.test(skAddr), `skeleton EQ addr does not contain Former (got "${skAddr}")`);
-assert(/999 XXXXXXX/.test(skAddr), `skeleton EQ addr starts with first (current) block '999 XXXXXXX' (got "${skAddr}")`);
-assert(!/9999 XXXXX XXXXX/.test(skAddr), `skeleton EQ addr does NOT contain former block '9999 XXXXX XXXXX' (got "${skAddr}")`);
-assert(!/999 XXXXXXXX/.test(skAddr) || /999 XXXXXXX/.test(skAddr), `skeleton EQ addr is the current block, not a later former block`);
+assert(skAddr === "", `skeleton EQ addr is empty in text-only mode (got "${skAddr}")`);
 
-// ── Former address overwrite test (inline fixture) ────────────
-console.log("\nFormer address overwrite guard (multiple Address blocks):");
-const formerFixture = [
+// ── Former address overwrite bug ────────────────────────────
+
+console.log("\nFormer address overwrite (MFSN multi-address):");
+const formerAddrFixture = [
   "Three Bureau Credit Report",
   "Test Client | Jan 01, 2027",
   "",
@@ -381,29 +379,47 @@ const formerFixture = [
   "",
   "Equifax Experian TransUnion",
   "Name  JOHN DOE  JOHN DOE  JOHN DOE",
+  "Social Security Number  ***-**-1234  ***-**-5678  ***-**-9012",
+  "Date Of Birth  01/15/1990  01/15/1990  01/15/1990",
   "Address  100 CURRENT ST  200 CURRENT AVE  300 CURRENT DR",
-  "CURTOWN, TX 75001  CURVILLE, CA 90001  CURCITY, NY 10001",
+  "HOUSTON, TX 77001  DALLAS, TX 75001  AUSTIN, TX 78701",
   "Status Current Current Current",
-  "Address  888 OLD RD  777 PAST LN  666 GONE WAY",
-  "OLDTOWN, TX 75002  PASTVILLE, CA 90002  GONECITY, NY 10002",
+  "Date Reported 12/1/26 12/1/26 12/1/26",
+  "Information Reported Yes Yes Yes",
+  "Address  900 FORMER RD  800 FORMER LN  700 FORMER WAY",
+  "OLDTOWN, TX 70001  PASTVILLE, TX 70002  GONECITY, TX 70003",
   "Status Former Former Former",
-  "Address  555 ANCIENT ST  444 HISTORY AVE  333 BYGONE DR",
-  "ANCIENTTOWN, TX 75003  HISTVILLE, CA 90003  BYGONECITY, NY 10003",
+  "Date Reported 06/1/25 06/1/25 06/1/25",
+  "Information Reported Yes Yes Yes",
+  "Address  555 ANCIENT BLVD  444 ANCIENT CT  333 ANCIENT PL",
+  "FARAWAY, TX 60001  DISTANT, TX 60002  NOWHERE, TX 60003",
   "Status Former Former Former",
+  "Date Reported 01/1/24 01/1/24 01/1/24",
   "",
   "8. Inquiries",
 ].join("\n");
-const fmReport = parseFSNPDF(formerFixture);
-const fmAddr = fmReport.personalInfo.currentAddress;
-assert(fmAddr !== undefined, "former-guard: currentAddress parsed");
-assert(/100 CURRENT ST/.test(fmAddr?.equifax ?? ""), `former-guard: EQ addr is current '100 CURRENT ST' (got "${fmAddr?.equifax}")`);
-assert(/200 CURRENT AVE/.test(fmAddr?.experian ?? ""), `former-guard: EX addr is current '200 CURRENT AVE' (got "${fmAddr?.experian}")`);
-assert(/300 CURRENT DR/.test(fmAddr?.transunion ?? ""), `former-guard: TU addr is current '300 CURRENT DR' (got "${fmAddr?.transunion}")`);
-assert(!/OLD RD/.test(fmAddr?.equifax ?? ""), `former-guard: EQ addr does NOT contain former '888 OLD RD'`);
-assert(!/ANCIENT ST/.test(fmAddr?.equifax ?? ""), `former-guard: EQ addr does NOT contain 2nd former '555 ANCIENT ST'`);
-assert(/CURTOWN/.test(fmAddr?.equifax ?? ""), `former-guard: EQ addr continuation is per-bureau 'CURTOWN' (got "${fmAddr?.equifax}")`);
-assert(/CURVILLE/.test(fmAddr?.experian ?? ""), `former-guard: EX addr continuation is per-bureau 'CURVILLE' (got "${fmAddr?.experian}")`);
-assert(/CURCITY/.test(fmAddr?.transunion ?? ""), `former-guard: TU addr continuation is per-bureau 'CURCITY' (got "${fmAddr?.transunion}")`);
+
+const faReport = parseFSNPDF(formerAddrFixture);
+assert(
+  faReport.personalInfo.currentAddress?.equifax === "100 CURRENT ST, HOUSTON, TX 77001",
+  `former-addr: EQ addr is current, not former (got "${faReport.personalInfo.currentAddress?.equifax}")`
+);
+assert(
+  faReport.personalInfo.currentAddress?.experian === "200 CURRENT AVE, DALLAS, TX 75001",
+  `former-addr: EX addr is current, not former (got "${faReport.personalInfo.currentAddress?.experian}")`
+);
+assert(
+  faReport.personalInfo.currentAddress?.transunion === "300 CURRENT DR, AUSTIN, TX 78701",
+  `former-addr: TU addr is current, not former (got "${faReport.personalInfo.currentAddress?.transunion}")`
+);
+assert(
+  !/FORMER/.test(faReport.personalInfo.currentAddress?.equifax ?? ""),
+  `former-addr: EQ addr does not contain FORMER`
+);
+assert(
+  !/ANCIENT/.test(faReport.personalInfo.currentAddress?.equifax ?? ""),
+  `former-addr: EQ addr does not contain ANCIENT`
+);
 
 // ── Single-space address columns (MFSN print layout) ──────────
 
@@ -437,16 +453,16 @@ const ssReport = parseFSNPDF(singleSpaceAddrFixture);
 const ssAddr = ssReport.personalInfo.currentAddress;
 assert(ssAddr !== undefined, "single-space: currentAddress parsed");
 assert(
-  ssAddr?.equifax === "100 FIRST ST, ALPHATOWN TX 75001",
-  `single-space: EQ addr = one street + one city/zip (got "${ssAddr?.equifax}")`
+  ssAddr?.equifax === "ALPHATOWN TX 75001",
+  `single-space: EQ addr = city/zip only in text fallback (got "${ssAddr?.equifax}")`
 );
 assert(
-  ssAddr?.experian === "200 SECOND AVE, BETATOWN CA 90001",
-  `single-space: EX addr = one street + one city/zip (got "${ssAddr?.experian}")`
+  ssAddr?.experian === "BETATOWN CA 90001",
+  `single-space: EX addr = city/zip only in text fallback (got "${ssAddr?.experian}")`
 );
 assert(
-  ssAddr?.transunion === "300 THIRD DR, GAMMATOWN NY 10001",
-  `single-space: TU addr = one street + one city/zip (got "${ssAddr?.transunion}")`
+  ssAddr?.transunion === "GAMMATOWN NY 10001",
+  `single-space: TU addr = city/zip only in text fallback (got "${ssAddr?.transunion}")`
 );
 assert(
   !/75001.*90001/.test(ssAddr?.equifax ?? ""),
@@ -566,6 +582,155 @@ assert(
   !/^DOE$/.test(unName?.transunion ?? "no-match"),
   `unequal-name: TU name is NOT a single word 'DOE' from garbled thirds (got "${unName?.transunion}")`
 );
+
+// ── X-position personal info extraction ────────────────────────
+
+console.log("\nX-position personal info extraction:");
+
+const posFixtureItems: PositionedItem[] = [
+  // Section header
+  { str: "7.", x: 50, y: 700 },
+  { str: "Personal Information", x: 65, y: 700 },
+
+  // Bureau header row (TransUnion first — tests dynamic column ordering)
+  { str: "TransUnion", x: 400, y: 660 },
+  { str: "Experian", x: 250, y: 660 },
+  { str: "Equifax", x: 100, y: 660 },
+
+  // Name row — unequal word counts: EQ 3 / EX 4 / TU 2
+  { str: "Name", x: 50, y: 640 },
+  { str: "JOHN", x: 100, y: 640 },
+  { str: "A", x: 130, y: 640 },
+  { str: "DOE", x: 140, y: 640 },
+  { str: "JOHN", x: 250, y: 640 },
+  { str: "ALEXANDER", x: 280, y: 640 },
+  { str: "B", x: 340, y: 640 },
+  { str: "DOE", x: 350, y: 640 },
+  { str: "JANE", x: 400, y: 640 },
+  { str: "DOE", x: 430, y: 640 },
+
+  // Also Known As row
+  { str: "Also Known As", x: 50, y: 620 },
+  { str: "J DOE", x: 100, y: 620 },
+  { str: "JOHNNY DOE", x: 250, y: 620 },
+  { str: "N/A", x: 400, y: 620 },
+
+  // Date of Birth row
+  { str: "Date of Birth", x: 50, y: 600 },
+  { str: "01/15/1990", x: 100, y: 600 },
+  { str: "01/15/1990", x: 250, y: 600 },
+  { str: "01/15/1990", x: 400, y: 600 },
+
+  // Current Address — unequal street lengths: EQ 3 words / EX 4 words / TU 2 words
+  { str: "Current Address", x: 50, y: 580 },
+  { str: "100", x: 100, y: 580 },
+  { str: "MAIN", x: 120, y: 580 },
+  { str: "ST", x: 145, y: 580 },
+  { str: "200", x: 250, y: 580 },
+  { str: "MAPLE", x: 270, y: 580 },
+  { str: "DR", x: 300, y: 580 },
+  { str: "APT", x: 318, y: 580 },
+  { str: "2B", x: 340, y: 580 },
+  { str: "300", x: 400, y: 580 },
+  { str: "ELM", x: 420, y: 580 },
+
+  // Address continuation — 2-ZIP line (EQ has zip, EX has zip, TU city only)
+  { str: "HOUSTON", x: 100, y: 560 },
+  { str: "TX", x: 150, y: 560 },
+  { str: "75001", x: 165, y: 560 },
+  { str: "SAN", x: 250, y: 560 },
+  { str: "FRANCISCO", x: 270, y: 560 },
+  { str: "CA", x: 320, y: 560 },
+  { str: "90001", x: 335, y: 560 },
+  { str: "AUSTIN", x: 400, y: 560 },
+  { str: "TX", x: 440, y: 560 },
+
+  // Stop marker
+  { str: "Previous Address", x: 50, y: 540 },
+
+  // Next section
+  { str: "8.", x: 50, y: 400 },
+  { str: "Inquiries", x: 65, y: 400 },
+];
+
+const posText = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const posReport = parseFSNPDFPositioned(posText, posFixtureItems);
+
+assert(posReport.personalInfo.name?.equifax === "JOHN A DOE", `xpos: EQ name = "${posReport.personalInfo.name?.equifax}"`);
+assert(posReport.personalInfo.name?.experian === "JOHN ALEXANDER B DOE", `xpos: EX name = "${posReport.personalInfo.name?.experian}"`);
+assert(posReport.personalInfo.name?.transunion === "JANE DOE", `xpos: TU name = "${posReport.personalInfo.name?.transunion}"`);
+
+assert(posReport.personalInfo.birthYear?.equifax === "01/15/1990", `xpos: EQ DOB = "${posReport.personalInfo.birthYear?.equifax}"`);
+assert(posReport.personalInfo.birthYear?.experian === "01/15/1990", `xpos: EX DOB = "${posReport.personalInfo.birthYear?.experian}"`);
+assert(posReport.personalInfo.birthYear?.transunion === "01/15/1990", `xpos: TU DOB = "${posReport.personalInfo.birthYear?.transunion}"`);
+
+assert(posReport.personalInfo.currentAddress?.equifax === "100 MAIN ST, HOUSTON TX 75001", `xpos: EQ addr = "${posReport.personalInfo.currentAddress?.equifax}"`);
+assert(posReport.personalInfo.currentAddress?.experian === "200 MAPLE DR APT 2B, SAN FRANCISCO CA 90001", `xpos: EX addr = "${posReport.personalInfo.currentAddress?.experian}"`);
+assert(posReport.personalInfo.currentAddress?.transunion === "300 ELM, AUSTIN TX", `xpos: TU addr = "${posReport.personalInfo.currentAddress?.transunion}"`);
+
+// ── Text fallback: unsplittable name/address gives empty ────────
+
+console.log("\nText fallback: unsplittable returns empty:");
+const fallbackFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "Equifax Experian TransUnion",
+  "Name ALICE BOB CHARLIE DAVID",
+  "Address 111 OAK 222 MAPLE BLVD 333 ELM WAY",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const fbReport = parseFSNPDF(fallbackFixture);
+assert(
+  fbReport.personalInfo.name?.equifax === "",
+  `fallback: unsplittable name gives empty EQ (got "${fbReport.personalInfo.name?.equifax}")`
+);
+assert(
+  fbReport.personalInfo.name?.experian === "",
+  `fallback: unsplittable name gives empty EX (got "${fbReport.personalInfo.name?.experian}")`
+);
+assert(
+  fbReport.personalInfo.currentAddress?.equifax === "",
+  `fallback: unsplittable addr gives empty EQ (got "${fbReport.personalInfo.currentAddress?.equifax}")`
+);
+
+// ── parseFSNPDFPositioned without positioned items falls back ───
+
+console.log("\nparseFSNPDFPositioned without items falls back to text:");
+const noItemsReport = parseFSNPDFPositioned(horizPIFixture);
+assert(noItemsReport.personalInfo.name?.equifax === "JOHN A DOE", `no-items: falls back to text PI (got "${noItemsReport.personalInfo.name?.equifax}")`);
 
 // ── Summary ─────────────────────────────────────────────────────
 

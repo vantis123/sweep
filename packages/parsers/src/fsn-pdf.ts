@@ -50,10 +50,17 @@ import {
   type BureauSummary,
   type CreditReport,
   type Inquiry,
+  type PersonalInfo,
 } from "./types.ts";
 import { parseDollar } from "./shared.ts";
 
 const BUREAUS: readonly Bureau[] = ["equifax", "experian", "transunion"] as const;
+
+export interface PositionedItem {
+  str: string;
+  x: number;
+  y: number;
+}
 
 const NEGATIVE_STATUS_TOKENS = [
   "COLLECTION",
@@ -100,6 +107,50 @@ export function parseFSNPDF(text: string): CreditReport {
   extractAccounts(lines, report);
   extractCollectionsSection(lines, report);
   extractPersonalInfo(lines, report);
+  extractInquiries(lines, report);
+
+  if (!report.scores.equifax) report.warnings.push("Missing equifax score");
+  if (!report.scores.experian) report.warnings.push("Missing experian score");
+  if (!report.scores.transunion) report.warnings.push("Missing transunion score");
+
+  return report;
+}
+
+export function parseFSNPDFPositioned(text: string, positionedItems?: PositionedItem[]): CreditReport {
+  const report: CreditReport = {
+    platform: "fsn",
+    reportDate: null,
+    referenceNumber: null,
+    scores: { equifax: null, experian: null, transunion: null },
+    summary: { equifax: {}, experian: {}, transunion: {} },
+    accounts: [],
+    inquiries: [],
+    publicRecords: [],
+    personalInfo: {},
+    warnings: [],
+    errors: [],
+  };
+
+  if (!isFSNPdfFormat(text)) {
+    report.errors.push("Not a Three Bureau Credit Report PDF");
+    return report;
+  }
+
+  const lines = text.split(/\r?\n/);
+
+  report.reportDate = extractReportDate(lines);
+  extractScores(lines, report);
+  extractOtherCreditItems(lines, report);
+  extractAccountTypeSummary(lines, report);
+  extractAccounts(lines, report);
+  extractCollectionsSection(lines, report);
+
+  if (positionedItems && positionedItems.length > 0) {
+    extractPersonalInfoPositioned(positionedItems, report);
+  } else {
+    extractPersonalInfo(lines, report);
+  }
+
   extractInquiries(lines, report);
 
   if (!report.scores.equifax) report.warnings.push("Missing equifax score");
@@ -643,33 +694,10 @@ function splitPIValues(rest: string, field: PIField): string[] {
       }
       if (parts.every(p => p.length > 0)) return parts;
     }
-    // Word-thirds only for street-only lines (no ZIP codes present).
-    // Lines with 1-2 ZIPs get garbled by equal-thirds — return as-is.
-    if (!/\d{5}/.test(rest)) {
-      const words = rest.split(/\s+/).filter(Boolean);
-      if (words.length >= 6) {
-        const third = Math.ceil(words.length / 3);
-        return [
-          words.slice(0, third).join(" "),
-          words.slice(third, third * 2).join(" "),
-          words.slice(third * 2).join(" "),
-        ];
-      }
-    }
-    return [rest];
+    return ["", "", ""];
   }
   if (field === "name") {
-    const words = rest.split(/\s+/).filter(Boolean);
-    if (words.length >= 6) {
-      const third = Math.ceil(words.length / 3);
-      const seg1 = words.slice(0, third).join(" ");
-      const seg2 = words.slice(third, third * 2).join(" ");
-      const seg3 = words.slice(third * 2).join(" ");
-      if (seg1 === seg2 || seg2 === seg3 || seg1 === seg3) {
-        return [seg1, seg2, seg3];
-      }
-    }
-    return [rest];
+    return ["", "", ""];
   }
 
   return [rest];
@@ -726,18 +754,18 @@ function extractPersonalInfoHorizontal(
             contBureau[0].push(split[0]!);
             contBureau[1].push(split[1]!);
             contBureau[2].push(split[2]!);
-          } else {
-            for (const arr of contBureau) arr.push(cleaned);
           }
         }
         if (info.currentAddress) {
           const bureaus = ["equifax", "experian", "transunion"] as const;
           for (let bi = 0; bi < 3; bi++) {
             const b = bureaus[bi];
-            const v = info.currentAddress[b];
-            const cont = contBureau[bi].join(", ");
+            const v = info.currentAddress[b] ?? "";
+            const cont = contBureau[bi].filter(Boolean).join(", ");
             if (v && v !== "N/A" && cont) {
               info.currentAddress[b] = v + ", " + cont;
+            } else if ((!v || v === "N/A") && cont) {
+              info.currentAddress[b] = cont;
             }
           }
         }
@@ -783,6 +811,166 @@ function extractPersonalInfoVertical(
         info[currentField]![currentBureau] = line;
       }
     }
+  }
+
+  report.personalInfo = info;
+}
+
+// ── X-position personal info extraction (from pdfjs getTextContent) ─
+
+const PI_POS_LABELS: [RegExp, PIField][] = [
+  [/^Name$/i, "name"],
+  [/^Also Known As$/i, "name"],
+  [/^Date of Birth$/i, "birthYear"],
+  [/^Year of Birth$/i, "birthYear"],
+  [/^DOB$/i, "birthYear"],
+  [/^Current Address$/i, "currentAddress"],
+];
+
+const PI_POS_STOP_RE = /^(Previous\s+Address|Former|Employer|Phone|Status|Date Reported|Information Reported)/i;
+
+function extractPersonalInfoPositioned(items: PositionedItem[], report: CreditReport): void {
+  const sorted = [...items].sort((a, b) => {
+    if (Math.abs(a.y - b.y) > 3) return b.y - a.y;
+    return a.x - b.x;
+  });
+
+  const lines: PositionedItem[][] = [];
+  let cur: PositionedItem[] = [];
+  let lastY: number | null = null;
+  for (const it of sorted) {
+    if (lastY === null || Math.abs(it.y - lastY) > 3) {
+      if (cur.length > 0) lines.push(cur);
+      cur = [it];
+      lastY = it.y;
+    } else {
+      cur.push(it);
+    }
+  }
+  if (cur.length > 0) lines.push(cur);
+
+  const piStart = lines.findIndex(line =>
+    line.some(it => /Personal Information/i.test(it.str))
+  );
+  if (piStart < 0) return;
+
+  let piEnd = lines.length;
+  for (let i = piStart + 1; i < lines.length; i++) {
+    const lineText = lines[i]!.map(it => it.str).join(" ");
+    if (/^\d+\.\s/.test(lineText) && !/Personal Information/i.test(lineText)) {
+      piEnd = i;
+      break;
+    }
+  }
+
+  const piLines = lines.slice(piStart, piEnd);
+
+  type ColDef = { bureau: Bureau; xStart: number; xEnd: number };
+  let columns: ColDef[] | null = null;
+
+  for (const line of piLines) {
+    const bureauTokens: { bureau: Bureau; x: number }[] = [];
+    for (const it of line) {
+      if (/^TransUnion$/i.test(it.str)) bureauTokens.push({ bureau: "transunion", x: it.x });
+      else if (/^Experian$/i.test(it.str)) bureauTokens.push({ bureau: "experian", x: it.x });
+      else if (/^Equifax$/i.test(it.str)) bureauTokens.push({ bureau: "equifax", x: it.x });
+    }
+    if (bureauTokens.length >= 3) {
+      bureauTokens.sort((a, b) => a.x - b.x);
+      columns = bureauTokens.map((bt, idx) => ({
+        bureau: bt.bureau,
+        xStart: bt.x,
+        xEnd: idx < bureauTokens.length - 1 ? bureauTokens[idx + 1]!.x : 9999,
+      }));
+      break;
+    }
+  }
+
+  if (!columns) {
+    report.warnings.push("Positioned items: could not find bureau header columns");
+    return;
+  }
+
+  function assignToBureau(x: number): Bureau | null {
+    for (const col of columns!) {
+      if (x >= col.xStart - 5 && x < col.xEnd - 5) return col.bureau;
+    }
+    return null;
+  }
+
+  const info: PersonalInfo = {};
+  let currentField: PIField | null = null;
+  let isAddrCont = false;
+
+  const headerLineY = piLines.find(line =>
+    line.some(it => /^(Equifax|Experian|TransUnion)$/i.test(it.str)) &&
+    line.filter(it => /^(Equifax|Experian|TransUnion)$/i.test(it.str)).length >= 3
+  )?.[0]?.y ?? -9999;
+
+  for (const line of piLines) {
+    if (line.length === 0) continue;
+    if (Math.abs(line[0]!.y - headerLineY) < 3) continue;
+
+    const leftToken = line[0]!.str;
+
+    if (PI_POS_STOP_RE.test(leftToken)) {
+      currentField = null;
+      isAddrCont = false;
+      continue;
+    }
+
+    const labelMatch = PI_POS_LABELS.find(([re]) => re.test(leftToken));
+    if (labelMatch) {
+      currentField = labelMatch[1];
+      isAddrCont = false;
+
+      if (info[currentField] && currentField !== "currentAddress") {
+        continue;
+      }
+
+      const valueTokens = line.filter(it =>
+        !PI_POS_LABELS.some(([re]) => re.test(it.str)) &&
+        !/^N\/A$/i.test(it.str)
+      );
+      if (valueTokens.length > 0) {
+        const perBureau: Record<Bureau, string[]> = { equifax: [], experian: [], transunion: [] };
+        for (const it of valueTokens) {
+          const b = assignToBureau(it.x);
+          if (b) perBureau[b].push(it.str);
+        }
+        if (!info[currentField]) info[currentField] = {};
+        for (const b of BUREAUS) {
+          const val = perBureau[b].join(" ").trim();
+          if (val) info[currentField]![b] = val;
+        }
+        if (currentField === "currentAddress") isAddrCont = true;
+      }
+      continue;
+    }
+
+    if (isAddrCont && currentField === "currentAddress") {
+      const isNewLabel = PI_HORIZ_RE.some(([re]) => re.test(line.map(it => it.str).join(" ")));
+      if (isNewLabel) {
+        isAddrCont = false;
+        continue;
+      }
+
+      const perBureau: Record<Bureau, string[]> = { equifax: [], experian: [], transunion: [] };
+      for (const it of line) {
+        const b = assignToBureau(it.x);
+        if (b) perBureau[b].push(it.str);
+      }
+      for (const b of BUREAUS) {
+        const val = perBureau[b].join(" ").trim();
+        if (val && info.currentAddress?.[b]) {
+          info.currentAddress[b] = info.currentAddress[b] + ", " + val;
+        }
+      }
+      continue;
+    }
+
+    currentField = null;
+    isAddrCont = false;
   }
 
   report.personalInfo = info;

@@ -18,7 +18,8 @@ import { parseFSN3B, looksLikeFSN3B } from "./fsn-3b.ts";
 export { parseIIQ } from "./iiq.ts";
 export { parseFSN } from "./fsn.ts";
 export { parseFSNLegacy, looksLikeFSNLegacy } from "./fsn-legacy.ts";
-export { parseFSNPDF, isFSNPdfFormat } from "./fsn-pdf.ts";
+export { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat } from "./fsn-pdf.ts";
+export type { PositionedItem } from "./fsn-pdf.ts";
 export { parseFSN3B, looksLikeFSN3B } from "./fsn-3b.ts";
 export { parseSmartCredit, looksLikeSmartCredit3B } from "./smartcredit.ts";
 
