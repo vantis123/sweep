@@ -147,23 +147,25 @@ function parseSummaryStats(lines: string[], report: CreditReport): void {
     labels: string[];
     field: keyof BureauSummary;
     isDollar?: boolean;
+    pattern?: RegExp;
   }> = [
     { labels: ["Total Accounts"], field: "totalAccounts" },
     { labels: ["Open Accounts"], field: "openAccounts" },
     { labels: ["Closed Accounts"], field: "closedAccounts" },
     { labels: ["Total Balances", "Balances"], field: "totalBalance", isDollar: true },
     { labels: ["Total Credit Limit"], field: "totalCreditLimit", isDollar: true },
-    { labels: ["Inquiries", "Inquiries (2 Years)"], field: "inquiries" },
+    { labels: ["Inquiries", "Inquiries (2 Years)"], field: "inquiries", pattern: /^Inquiries(?:\s*\(\d+\s+Years?\))?$/i },
   ];
 
   const allLabels = new Set(summaryFields.flatMap((f) => f.labels));
 
-  for (const { labels, field, isDollar } of summaryFields) {
+  for (const { labels, field, isDollar, pattern } of summaryFields) {
     let found = false;
     for (const label of labels) {
       if (found) break;
       for (let i = 0; i < trimmed.length; i++) {
-        if (trimmed[i] !== label) continue;
+        const lineMatches = pattern ? pattern.test(trimmed[i] ?? "") : trimmed[i] === label;
+        if (!lineMatches) continue;
         const values: { bureau: Bureau; n: number }[] = [];
         for (let j = i + 1; j < trimmed.length && values.length < 3; j++) {
           const val = trimmed[j] ?? "";
