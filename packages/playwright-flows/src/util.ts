@@ -60,3 +60,42 @@ export async function findVisible(page: Page, selectors: string[]): Promise<stri
   }
   return null;
 }
+
+const REPORT_SIGNAL_PHRASES = [
+  "equifax",
+  "experian",
+  "transunion",
+];
+
+export function hasReportSignal(text: string): boolean {
+  const lower = text.toLowerCase();
+  let matched = 0;
+  for (const p of REPORT_SIGNAL_PHRASES) {
+    if (lower.includes(p)) matched++;
+  }
+  return matched >= 2;
+}
+
+const BLOCK_PHRASES: [string, string][] = [
+  ["cloudflare", "Cloudflare challenge page"],
+  ["just a moment", "Cloudflare interstitial"],
+  ["access denied", "Access denied (403)"],
+  ["please verify you are a human", "Bot check page"],
+  ["unusual traffic", "Rate-limit / unusual traffic block"],
+  ["security check", "Security check page"],
+];
+
+export function detectBlockText(text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const [phrase, reason] of BLOCK_PHRASES) {
+    if (lower.includes(phrase)) return reason;
+  }
+  return null;
+}
+
+export class BlockedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BlockedError";
+  }
+}

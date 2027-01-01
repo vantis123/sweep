@@ -4,7 +4,7 @@
 
 import type { Page, BrowserContext } from "playwright";
 
-export type Platform = "fsn" | "iiq";
+export type Platform = "fsn" | "iiq" | "smartcredit" | "freezecard";
 
 export type CaptureSource =
   | "fsn-new"
@@ -13,7 +13,15 @@ export type CaptureSource =
   | "fsn-print-popup"
   | "fsn-print-download"
   | "fsn-tradeline-loop"
-  | "iiq-credit-report";
+  | "iiq-credit-report"
+  | "smartcredit"
+  | "smartcredit-print-popup"
+  | "smartcredit-print-download"
+  | "smartcredit-tradeline-loop"
+  | "freezecard"
+  | "freezecard-print-popup"
+  | "freezecard-print-download"
+  | "freezecard-tradeline-loop";
 
 export interface CaptureCredentials {
   /** FSN/IIQ login email or username. */
@@ -36,6 +44,7 @@ export interface CaptureOptions extends CaptureCredentials {
 
 export interface CaptureResult {
   ok: boolean;
+  blocked?: boolean;
   platform: Platform;
   source: CaptureSource;
   /** Raw report text — what gets piped into @sweep/parsers. */

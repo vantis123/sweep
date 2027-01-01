@@ -120,6 +120,11 @@ export function categorizeBureau(detail: BureauAccountDetail): AccountCategory {
   // Try paymentStatus first — most explicit
   if (detail.paymentStatus) {
     const cat = categorizeFromStatus(detail.paymentStatus);
+    if (cat !== "unknown" && cat !== "current") return cat;
+    // "Current" payment status with "Closed" account status → closed
+    if (cat === "current" && detail.accountStatus && /^closed$/i.test(detail.accountStatus.trim())) {
+      return "closed";
+    }
     if (cat !== "unknown") return cat;
   }
   if (detail.accountStatus) {
