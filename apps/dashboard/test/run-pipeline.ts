@@ -273,9 +273,23 @@ async function main() {
   });
   console.log(`     letters built: ${perBureau.length}  ·  bureaus:`, perBureau.map((p) => p.bureau).join(", "));
 
+  function splitAddr(fullAddr: string): { address: string; cityStateZip: string } {
+    const s = fullAddr.trim();
+    if (!s) return { address: "", cityStateZip: "" };
+    const lc = s.lastIndexOf(",");
+    if (lc > -1) {
+      const slc = s.lastIndexOf(",", lc - 1);
+      if (slc > -1) return { address: s.slice(0, slc).trim(), cityStateZip: s.slice(slc + 1).trim() };
+      return { address: s.slice(0, lc).trim(), cityStateZip: s.slice(lc + 1).trim() };
+    }
+    return { address: s, cityStateZip: "" };
+  }
+
   for (const { bureau, input } of perBureau) {
     const bureauName = piName?.[bureau] ?? firstName;
-    input.client = { ...input.client, fullName: bureauName };
+    const bAddr = piAddr?.[bureau]?.trim() ?? "";
+    const addrParts = bAddr ? splitAddr(bAddr) : { address, cityStateZip };
+    input.client = { ...input.client, fullName: bureauName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
   }
 
   step(6, "Render PDFs");

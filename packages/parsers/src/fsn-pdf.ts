@@ -645,7 +645,7 @@ function splitPIValues(rest: string, field: PIField): string[] {
   return [rest];
 }
 
-const PI_STOP_RE = /^(Status|Date Reported|Information Reported|Formerly|Equifax\s+Experian)/i;
+const PI_STOP_RE = /^(Status|Date Reported|Information Reported|Formerly|Former|Previous\s+Address|Equifax\s+Experian)/i;
 
 function extractPersonalInfoHorizontal(
   lines: string[], start: number, end: number, report: CreditReport

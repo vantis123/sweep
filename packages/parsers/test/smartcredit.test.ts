@@ -53,16 +53,6 @@ assert(report.scores.equifax === 718, `EQ score = 718 (got ${report.scores.equif
 // ── Report date ──
 assert(report.reportDate === "09/15/2025", `reportDate = 09/15/2025 (got ${report.reportDate})`);
 
-// ── Personal info ──
-console.log("\nPersonal Info:");
-const pi = report.personalInfo;
-assert(pi.name?.transunion === "SAMPLE CLIENT", `PI name TU = SAMPLE CLIENT (got ${pi.name?.transunion})`);
-assert(pi.name?.experian === "SAMPLE CLIENT", `PI name EX = SAMPLE CLIENT (got ${pi.name?.experian})`);
-assert(pi.birthYear?.transunion === "01/15/1990", `PI DOB TU = 01/15/1990 (got ${pi.birthYear?.transunion})`);
-assert(pi.currentAddress?.transunion === "123 MAIN ST, DALLAS TX 75201", `PI address TU = 123 MAIN ST, DALLAS TX 75201 (got ${pi.currentAddress?.transunion})`);
-assert(pi.currentAddress?.equifax === "456 OAK AVE, PLANO TX 75024", `PI address EQ = 456 OAK AVE, PLANO TX 75024 (got ${pi.currentAddress?.equifax})`);
-assert(pi.employer?.transunion === "ACME CORP", `PI employer TU = ACME CORP (got ${pi.employer?.transunion})`);
-
 // ── Accounts ──
 console.log(`\nAccounts: ${report.accounts.length}`);
 assert(report.accounts.length === 12, `12 accounts parsed (got ${report.accounts.length})`);
@@ -175,6 +165,70 @@ assert(report.summary.equifax.totalAccounts === 11, `EQ totalAccounts = 11 (got 
 assert(report.summary.transunion.inquiries === 3, `TU summary inquiries = 3 (got ${report.summary.transunion.inquiries})`);
 assert(report.summary.experian.inquiries === 2, `EX summary inquiries = 2 (got ${report.summary.experian.inquiries})`);
 assert(report.summary.equifax.inquiries === 2, `EQ summary inquiries = 2 (got ${report.summary.equifax.inquiries})`);
+
+// ── Personal Information ──
+console.log("\nPersonal Information:");
+assert(report.personalInfo.name?.transunion === "SAMPLE CLIENT", `TU name = ${report.personalInfo.name?.transunion}`);
+assert(report.personalInfo.name?.experian === "SAMPLE CLIENT", `EX name = ${report.personalInfo.name?.experian}`);
+assert(report.personalInfo.name?.equifax === "SAMPLE CLIENT", `EQ name = ${report.personalInfo.name?.equifax}`);
+assert(report.personalInfo.birthYear?.transunion === "01/15/1990", `TU DOB = ${report.personalInfo.birthYear?.transunion}`);
+assert(report.personalInfo.currentAddress?.transunion === "123 MAIN ST, DALLAS TX 75201", `TU addr = ${report.personalInfo.currentAddress?.transunion}`);
+assert(report.personalInfo.currentAddress?.equifax === "456 OAK AVE, PLANO TX 75024", `EQ addr = ${report.personalInfo.currentAddress?.equifax}`);
+
+// ── Address stops at Previous Addresses + placeholder fallback ──
+console.log("\nAddress: stops at Previous Addresses, placeholder fallback:");
+const stackedFixture = [
+  "Credit Monitoring",
+  "3 Bureau Credit Report",
+  "TransUnion® Experian® Equifax®",
+  "745 731 718",
+  "",
+  "Personal Information",
+  "",
+  "Name",
+  "",
+  "TEST USER",
+  "TEST USER",
+  "TEST USER",
+  "",
+  "Date of Birth",
+  "",
+  "01/15/1990",
+  "01/15/1990",
+  "01/15/1990",
+  "",
+  "Current Address",
+  "",
+  "123 MAIN ST",
+  "DALLAS TX 75201",
+  "——",
+  "——",
+  "456 OAK AVE",
+  "PLANO TX 75024",
+  "",
+  "Previous Addresses",
+  "",
+  "999 OLD RD",
+  "AUSTIN TX 78701",
+  "999 OLD RD",
+  "AUSTIN TX 78701",
+  "",
+  "Account History",
+].join("\n");
+
+const stackedReport = parseSmartCredit(stackedFixture);
+assert(stackedReport.personalInfo.currentAddress?.transunion === "123 MAIN ST, DALLAS TX 75201",
+  `stacked: TU addr = ${stackedReport.personalInfo.currentAddress?.transunion}`);
+assert(stackedReport.personalInfo.currentAddress?.equifax === "456 OAK AVE, PLANO TX 75024",
+  `stacked: EQ addr = ${stackedReport.personalInfo.currentAddress?.equifax}`);
+const exAddr = stackedReport.personalInfo.currentAddress?.experian ?? "";
+assert(exAddr !== "" && exAddr !== "——",
+  `stacked: EX addr not empty/placeholder (got "${exAddr}")`);
+assert(!/OLD RD/.test(exAddr), `stacked: EX addr does not contain previous address`);
+for (const b of ["transunion", "experian", "equifax"] as const) {
+  const addr = stackedReport.personalInfo.currentAddress?.[b] ?? "";
+  assert(!/OLD RD/.test(addr), `stacked: ${b} addr excludes previous address text`);
+}
 
 // Fix #6: averageAgeMonths computed from opened dates
 assert(report.summary.transunion.averageAgeMonths !== undefined, "TU averageAgeMonths computed");

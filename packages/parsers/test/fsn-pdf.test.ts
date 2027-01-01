@@ -135,6 +135,40 @@ assert(hpReport.personalInfo.birthYear?.equifax === "01/15/1990", `horiz PI: EQ 
 assert(hpReport.personalInfo.currentAddress?.equifax === "123 MAIN ST", `horiz PI: EQ addr = ${hpReport.personalInfo.currentAddress?.equifax}`);
 assert(hpReport.personalInfo.currentAddress?.experian === "456 OAK AVE", `horiz PI: EX addr = ${hpReport.personalInfo.currentAddress?.experian}`);
 
+// ── Horizontal PI: address stops at Status/Previous ─────────────
+
+console.log("\nHorizontal PI: address stops at Status/Previous Address:");
+const addrStopFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "7. Personal Information",
+  "",
+  "Equifax Experian TransUnion",
+  "Name  JOHN DOE  JOHN DOE  JOHN DOE",
+  "Address  123 MAIN ST  456 OAK AVE  789 ELM DR",
+  "ANYTOWN, TX 75001",
+  "Status Current N/A N/A",
+  "Previous Address  999 OLD RD  888 PAST LN  777 GONE WAY",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+const asReport = parseFSNPDF(addrStopFixture);
+assert(!/OLD RD/.test(asReport.personalInfo.currentAddress?.equifax ?? ""), `addr-stop: EQ addr excludes previous (got "${asReport.personalInfo.currentAddress?.equifax}")`);
+assert(!/PAST LN/.test(asReport.personalInfo.currentAddress?.experian ?? ""), `addr-stop: EX addr excludes previous`);
+assert(!/Status/.test(asReport.personalInfo.currentAddress?.equifax ?? ""), `addr-stop: EQ addr excludes Status line`);
+
 // ── Inquiries (section 9 extraction) ────────────────────────────
 
 console.log("\nInquiries:");
@@ -322,6 +356,7 @@ assert(skReport.personalInfo.ssnLast4?.equifax === "xxxxx 9999", `EQ SSN = ${skR
 console.log("\n  Skeleton address:");
 const skAddr = skReport.personalInfo.currentAddress?.equifax ?? "";
 assert(skAddr.length > 15, `EQ address includes city/zip (got "${skAddr}")`);
+assert(!/Former/i.test(skAddr), `skeleton EQ addr does not contain Former (got "${skAddr}")`);
 
 // ── Summary ─────────────────────────────────────────────────────
 

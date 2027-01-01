@@ -217,7 +217,7 @@ const ACCOUNT_DETAIL_LABELS = new Set([
 const PI_LABELS = new Set([
   "name", "date of birth", "current address", "address",
   "ssn", "social security number", "employer", "phone",
-  "personal information",
+  "personal information", "previous addresses", "previous address",
 ]);
 
 function parsePersonalInfo(lines: string[], report: CreditReport): void {
@@ -291,11 +291,29 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
       if (field === "currentAddress") {
         const values = readValues(i + 1, 6);
         const hasZip = (s: string) => /\d{5}/.test(s);
-        if (values.length >= 6 && hasZip(values[1]!) && hasZip(values[3]!)) {
+        const isPlaceholder = (s: string) => s.length <= 2 || /^[—–\-]+$/.test(s);
+        const anyZipPair = values.length >= 6 && (hasZip(values[1]!) || hasZip(values[3]!) || hasZip(values[5]!));
+        if (values.length >= 6 && anyZipPair) {
           const result: Partial<Record<Bureau, string>> = {};
-          result[BUREAU_ORDER[0]!] = values[0]! + ", " + values[1]!;
-          result[BUREAU_ORDER[1]!] = values[2]! + ", " + values[3]!;
-          result[BUREAU_ORDER[2]!] = values[4]! + ", " + values[5]!;
+          const pairs: [Bureau, string, string][] = [
+            [BUREAU_ORDER[0]!, values[0]!, values[1]!],
+            [BUREAU_ORDER[1]!, values[2]!, values[3]!],
+            [BUREAU_ORDER[2]!, values[4]!, values[5]!],
+          ];
+          for (const [bureau, street, zip] of pairs) {
+            result[bureau] = (isPlaceholder(street) || isPlaceholder(zip)) ? "" : street + ", " + zip;
+          }
+          const filled = BUREAU_ORDER.map(b => result[b]).filter(v => v !== undefined && v !== "");
+          if (filled.length > 0 && filled.length < 3) {
+            const counts = new Map<string, number>();
+            for (const v of filled) counts.set(v!, (counts.get(v!) ?? 0) + 1);
+            let best = filled[0]!;
+            let bestCount = 0;
+            for (const [v, c] of counts) { if (c > bestCount) { best = v; bestCount = c; } }
+            for (const b of BUREAU_ORDER) {
+              if (!result[b]) result[b] = best;
+            }
+          }
           info.currentAddress = result;
         } else if (values.length >= 4 && hasZip(values[1]!)) {
           const result: Partial<Record<Bureau, string>> = {};
