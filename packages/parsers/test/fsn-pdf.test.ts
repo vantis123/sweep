@@ -56,8 +56,8 @@ assert(report.scores.experian === 710, `experian = ${report.scores.experian}`);
 assert(report.scores.transunion === 695, `transunion = ${report.scores.transunion}`);
 
 console.log("\nOther Credit Items summary:");
-assert(report.summary.equifax.inquiries === 3, `EQ inquiries = ${report.summary.equifax.inquiries}`);
-assert(report.summary.experian.inquiries === 2, `EX inquiries = ${report.summary.experian.inquiries}`);
+assert(report.summary.equifax.inquiries === 5, `EQ inquiries = ${report.summary.equifax.inquiries}`);
+assert(report.summary.experian.inquiries === 3, `EX inquiries = ${report.summary.experian.inquiries}`);
 assert(report.summary.transunion.collection === 0, `TU collections = ${report.summary.transunion.collection}`);
 assert(report.summary.equifax.collection === 1, `EQ collections = ${report.summary.equifax.collection}`);
 
@@ -90,6 +90,81 @@ console.log("\nTOC filtering:");
 // create duplicate accounts. Only the detail-block entries should match.
 const capOneCount = report.accounts.filter(a => a.creditor.includes("Capital One") && a.category !== "collection").length;
 assert(capOneCount === 1, `Capital One appears once, not duplicated from TOC (count=${capOneCount})`);
+
+// TOC with parens (MFSN layout: "2.1 Creditor (CLOSED) 9") should not create accounts
+console.log("\nTOC with parens filtering:");
+const tocParenFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "1. Report Summary 1",
+  "2. Revolving Accounts 3",
+  "2.1 Capital One (OPEN) 5",
+  "2.2 Chase (CLOSED) 6",
+  "3. Mortgage Accounts 7",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "2.1 Capital One (OPEN)",
+  "Account Number 1234 5678 N/A",
+  "Account Status Open Open N/A",
+  "Credit Limit $5,000 $5,000 N/A",
+  "",
+  "2.2 Chase (CLOSED)",
+  "Account Number 9999 9999 9999",
+  "Account Status Closed Closed Closed",
+  "",
+].join("\n");
+
+const tpReport = parseFSNPDF(tocParenFixture);
+const tpCapOne = tpReport.accounts.filter(a => a.creditor.includes("Capital One"));
+assert(tpCapOne.length === 1, `TOC-paren: Capital One appears once (got ${tpCapOne.length})`);
+const tpChase = tpReport.accounts.filter(a => a.creditor.includes("Chase"));
+assert(tpChase.length === 1, `TOC-paren: Chase appears once (got ${tpChase.length})`);
+
+// ── Multi-word account status (e.g. "Paid As Agreed") ─────────
+
+console.log("\nMulti-word account status:");
+const mwFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "2.1 SomeCreditor (OPEN)",
+  "Account Number 1234 5678 9012",
+  "Account Status Paid As Agreed Paid As Agreed Paid As Agreed",
+  "Credit Limit $5,000 $5,000 $5,000",
+  "",
+].join("\n");
+
+const mwReport = parseFSNPDF(mwFixture);
+const mwAcct = mwReport.accounts.find(a => a.creditor === "SomeCreditor");
+assert(mwAcct !== undefined, "multi-word: account found");
+assert(
+  mwAcct?.bureaus.equifax?.accountStatus === "Paid As Agreed",
+  `multi-word: EQ status = "${mwAcct?.bureaus.equifax?.accountStatus}"`
+);
+assert(
+  mwAcct?.bureaus.experian?.accountStatus === "Paid As Agreed",
+  `multi-word: EX status = "${mwAcct?.bureaus.experian?.accountStatus}"`
+);
 
 // ── Personal Information ────────────────────────────────────────
 
@@ -173,13 +248,13 @@ assert(!/Status/.test(asReport.personalInfo.currentAddress?.equifax ?? ""), `add
 // ── Inquiries (section 9 extraction) ────────────────────────────
 
 console.log("\nInquiries:");
-assert(report.inquiries.length === 6, `6 hard inquiries total (got ${report.inquiries.length})`);
+assert(report.inquiries.length === 9, `9 hard inquiries total (got ${report.inquiries.length})`);
 
 const eqInq = report.inquiries.filter(i => i.bureau === "equifax");
-assert(eqInq.length === 3, `3 equifax inquiries (got ${eqInq.length})`);
+assert(eqInq.length === 5, `5 equifax inquiries (got ${eqInq.length})`);
 
 const exInq = report.inquiries.filter(i => i.bureau === "experian");
-assert(exInq.length === 2, `2 experian inquiries (got ${exInq.length})`);
+assert(exInq.length === 3, `3 experian inquiries (got ${exInq.length})`);
 
 const tuInq = report.inquiries.filter(i => i.bureau === "transunion");
 assert(tuInq.length === 1, `1 transunion inquiry (got ${tuInq.length})`);
@@ -188,6 +263,20 @@ const capOneInq = report.inquiries.find(i => i.creditor === "Capital One" && i.b
 assert(capOneInq !== undefined, "Capital One EQ inquiry found");
 assert(capOneInq?.date === "Jun 15, 2026", `date = ${capOneInq?.date}`);
 assert(capOneInq?.type === "hard", "type is hard");
+
+// Address-stripped creditors (PO BOX shape)
+const bassProInq = report.inquiries.find(i => i.creditor === "BASS PRO/CAPITAL ONE");
+assert(bassProInq !== undefined, "BASS PRO/CAPITAL ONE found (PO BOX stripped)");
+assert(!bassProInq?.creditor.includes("BOX"), "no PO BOX in creditor name");
+
+// Address-stripped creditors (street-number shape)
+const cicInq = report.inquiries.find(i => i.creditor === "CIC MORTGAGE CREDIT");
+assert(cicInq !== undefined, "CIC MORTGAGE CREDIT found (street addr stripped)");
+
+// Address-stripped creditors (SUITE shape)
+const emsInq = report.inquiries.find(i => i.creditor === "EMS/TRUIST");
+assert(emsInq !== undefined, "EMS/TRUIST found (Suite addr stripped)");
+assert(!emsInq?.creditor.includes("Suite"), "no Suite in creditor name");
 
 // Soft inquiries should NOT appear
 const softInq = report.inquiries.filter(i => i.creditor.includes("LexisNexis"));
@@ -773,6 +862,270 @@ assert(
 console.log("\nparseFSNPDFPositioned without items falls back to text:");
 const noItemsReport = parseFSNPDFPositioned(horizPIFixture);
 assert(noItemsReport.personalInfo.name?.equifax === "JOHN A DOE", `no-items: falls back to text PI (got "${noItemsReport.personalInfo.name?.equifax}")`);
+
+// ── Positioned account extraction: 4 table shapes ──────────────
+
+console.log("\nPositioned account extraction (4 table shapes):");
+
+const posAcctText = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "2.1 SAMPLE BANK/VISA (OPEN)",
+  "Equifax Experian TransUnion",
+  "Account Number 1234 5678 N/A",
+  "Account Status Open Open N/A",
+  "Credit Limit $5,000 $5,000 N/A",
+  "Reported Balance $1,200 $1,200 N/A",
+  "Date Opened Jan 15, 2023 Jan 15, 2023 N/A",
+  "",
+  "3.1 SAMPLE MORTGAGE CO (OPEN)",
+  "Equifax Experian TransUnion",
+  "Account Number M-0001 M-0001 M-0001",
+  "Account Status Open Open Open",
+  "Reported Balance $180,000 $180,000 $180,000",
+  "High Credit $200,000 $200,000 $200,000",
+  "Monthly Payment $1,200 $1,200 $1,200",
+  "Date Opened Jun 01, 2020 Jun 01, 2020 Jun 01, 2020",
+  "",
+  "4.1 SAMPLE AUTO FINANCE (CLOSED)",
+  "Equifax Experian TransUnion",
+  "Account Number A-9999 A-9999 N/A",
+  "Account Status Closed Closed N/A",
+  "Reported Balance $0 $0 N/A",
+  "High Credit $25,000 $25,000 N/A",
+  "Date Opened Mar 10, 2019 Mar 10, 2019 N/A",
+  "",
+  "5.1 SAMPLE TELECOM (OPEN)",
+  "Equifax Experian TransUnion",
+  "Account Number T-5555 N/A T-5555",
+  "Account Status Open N/A Open",
+  "Reported Balance $120 N/A $120",
+  "Date Opened Sep 01, 2022 N/A Sep 01, 2022",
+  "",
+  "7. Personal Information",
+  "",
+  "8. Inquiries",
+].join("\n");
+
+// Positioned items for the 4 account shapes — redacted values, real x/y layout
+const posAcctItems: PositionedItem[] = [
+  // ── Shape 1: Revolving (section 2) — EQ+EX only ──
+  { str: "2.1", x: 50, y: 700, page: 3 },
+  { str: "SAMPLE BANK/VISA", x: 75, y: 700, page: 3 },
+  { str: "(OPEN)", x: 200, y: 700, page: 3 },
+  // Bureau header
+  { str: "Equifax", x: 200, y: 680, page: 3 },
+  { str: "Experian", x: 350, y: 680, page: 3 },
+  { str: "TransUnion", x: 500, y: 680, page: 3 },
+  // Account Number row
+  { str: "Account Number", x: 50, y: 660, page: 3 },
+  { str: "1234", x: 200, y: 660, page: 3 },
+  { str: "5678", x: 350, y: 660, page: 3 },
+  { str: "N/A", x: 500, y: 660, page: 3 },
+  // Account Status row
+  { str: "Account Status", x: 50, y: 645, page: 3 },
+  { str: "Open", x: 200, y: 645, page: 3 },
+  { str: "Open", x: 350, y: 645, page: 3 },
+  { str: "N/A", x: 500, y: 645, page: 3 },
+  // Credit Limit row
+  { str: "Credit Limit", x: 50, y: 630, page: 3 },
+  { str: "$5,000", x: 200, y: 630, page: 3 },
+  { str: "$5,000", x: 350, y: 630, page: 3 },
+  { str: "N/A", x: 500, y: 630, page: 3 },
+  // Reported Balance row
+  { str: "Reported Balance", x: 50, y: 615, page: 3 },
+  { str: "$1,200", x: 200, y: 615, page: 3 },
+  { str: "$1,200", x: 350, y: 615, page: 3 },
+  { str: "N/A", x: 500, y: 615, page: 3 },
+  // Date Opened row
+  { str: "Date Opened", x: 50, y: 600, page: 3 },
+  { str: "Jan 15, 2023", x: 200, y: 600, page: 3 },
+  { str: "Jan 15, 2023", x: 350, y: 600, page: 3 },
+  { str: "N/A", x: 500, y: 600, page: 3 },
+
+  // ── Shape 2: Mortgage (section 3) — all 3 bureaus ──
+  { str: "3.1", x: 50, y: 550, page: 4 },
+  { str: "SAMPLE MORTGAGE CO", x: 75, y: 550, page: 4 },
+  { str: "(OPEN)", x: 230, y: 550, page: 4 },
+  // Bureau header
+  { str: "Equifax", x: 200, y: 530, page: 4 },
+  { str: "Experian", x: 350, y: 530, page: 4 },
+  { str: "TransUnion", x: 500, y: 530, page: 4 },
+  // Account Number
+  { str: "Account Number", x: 50, y: 510, page: 4 },
+  { str: "M-0001", x: 200, y: 510, page: 4 },
+  { str: "M-0001", x: 350, y: 510, page: 4 },
+  { str: "M-0001", x: 500, y: 510, page: 4 },
+  // Account Status
+  { str: "Account Status", x: 50, y: 495, page: 4 },
+  { str: "Open", x: 200, y: 495, page: 4 },
+  { str: "Open", x: 350, y: 495, page: 4 },
+  { str: "Open", x: 500, y: 495, page: 4 },
+  // Reported Balance
+  { str: "Reported Balance", x: 50, y: 480, page: 4 },
+  { str: "$180,000", x: 200, y: 480, page: 4 },
+  { str: "$180,000", x: 350, y: 480, page: 4 },
+  { str: "$180,000", x: 500, y: 480, page: 4 },
+  // High Credit
+  { str: "High Credit", x: 50, y: 465, page: 4 },
+  { str: "$200,000", x: 200, y: 465, page: 4 },
+  { str: "$200,000", x: 350, y: 465, page: 4 },
+  { str: "$200,000", x: 500, y: 465, page: 4 },
+  // Monthly Payment
+  { str: "Monthly Payment", x: 50, y: 450, page: 4 },
+  { str: "$1,200", x: 200, y: 450, page: 4 },
+  { str: "$1,200", x: 350, y: 450, page: 4 },
+  { str: "$1,200", x: 500, y: 450, page: 4 },
+  // Date Opened
+  { str: "Date Opened", x: 50, y: 435, page: 4 },
+  { str: "Jun 01, 2020", x: 200, y: 435, page: 4 },
+  { str: "Jun 01, 2020", x: 350, y: 435, page: 4 },
+  { str: "Jun 01, 2020", x: 500, y: 435, page: 4 },
+
+  // ── Shape 3: Installment (section 4) — EQ+EX only, CLOSED ──
+  { str: "4.1", x: 50, y: 380, page: 5 },
+  { str: "SAMPLE AUTO FINANCE", x: 75, y: 380, page: 5 },
+  { str: "(CLOSED)", x: 240, y: 380, page: 5 },
+  // Bureau header
+  { str: "Equifax", x: 200, y: 360, page: 5 },
+  { str: "Experian", x: 350, y: 360, page: 5 },
+  { str: "TransUnion", x: 500, y: 360, page: 5 },
+  // Account Number
+  { str: "Account Number", x: 50, y: 340, page: 5 },
+  { str: "A-9999", x: 200, y: 340, page: 5 },
+  { str: "A-9999", x: 350, y: 340, page: 5 },
+  { str: "N/A", x: 500, y: 340, page: 5 },
+  // Account Status
+  { str: "Account Status", x: 50, y: 325, page: 5 },
+  { str: "Closed", x: 200, y: 325, page: 5 },
+  { str: "Closed", x: 350, y: 325, page: 5 },
+  { str: "N/A", x: 500, y: 325, page: 5 },
+  // Reported Balance
+  { str: "Reported Balance", x: 50, y: 310, page: 5 },
+  { str: "$0", x: 200, y: 310, page: 5 },
+  { str: "$0", x: 350, y: 310, page: 5 },
+  { str: "N/A", x: 500, y: 310, page: 5 },
+  // High Credit
+  { str: "High Credit", x: 50, y: 295, page: 5 },
+  { str: "$25,000", x: 200, y: 295, page: 5 },
+  { str: "$25,000", x: 350, y: 295, page: 5 },
+  { str: "N/A", x: 500, y: 295, page: 5 },
+  // Date Opened
+  { str: "Date Opened", x: 50, y: 280, page: 5 },
+  { str: "Mar 10, 2019", x: 200, y: 280, page: 5 },
+  { str: "Mar 10, 2019", x: 350, y: 280, page: 5 },
+  { str: "N/A", x: 500, y: 280, page: 5 },
+
+  // ── Shape 4: Other (section 5) — EQ+TU, no EX ──
+  { str: "5.1", x: 50, y: 230, page: 6 },
+  { str: "SAMPLE TELECOM", x: 75, y: 230, page: 6 },
+  { str: "(OPEN)", x: 200, y: 230, page: 6 },
+  // Bureau header
+  { str: "Equifax", x: 200, y: 210, page: 6 },
+  { str: "Experian", x: 350, y: 210, page: 6 },
+  { str: "TransUnion", x: 500, y: 210, page: 6 },
+  // Account Number
+  { str: "Account Number", x: 50, y: 190, page: 6 },
+  { str: "T-5555", x: 200, y: 190, page: 6 },
+  { str: "N/A", x: 350, y: 190, page: 6 },
+  { str: "T-5555", x: 500, y: 190, page: 6 },
+  // Account Status
+  { str: "Account Status", x: 50, y: 175, page: 6 },
+  { str: "Open", x: 200, y: 175, page: 6 },
+  { str: "N/A", x: 350, y: 175, page: 6 },
+  { str: "Open", x: 500, y: 175, page: 6 },
+  // Reported Balance
+  { str: "Reported Balance", x: 50, y: 160, page: 6 },
+  { str: "$120", x: 200, y: 160, page: 6 },
+  { str: "N/A", x: 350, y: 160, page: 6 },
+  { str: "$120", x: 500, y: 160, page: 6 },
+  // Date Opened
+  { str: "Date Opened", x: 50, y: 145, page: 6 },
+  { str: "Sep 01, 2022", x: 200, y: 145, page: 6 },
+  { str: "N/A", x: 350, y: 145, page: 6 },
+  { str: "Sep 01, 2022", x: 500, y: 145, page: 6 },
+];
+
+const posAcctReport = parseFSNPDFPositioned(posAcctText, posAcctItems);
+
+// Shape 1: Revolving — EQ+EX, no TU
+const revolving = posAcctReport.accounts.find(a => a.creditor === "SAMPLE BANK/VISA");
+assert(revolving !== undefined, "pos-acct: revolving account found");
+assert(revolving?.category === "current", `pos-acct: revolving category = ${revolving?.category}`);
+assert(revolving?.bureaus.equifax?.accountNumber === "1234", `pos-acct: revolving EQ acctNum = ${revolving?.bureaus.equifax?.accountNumber}`);
+assert(revolving?.bureaus.experian?.accountNumber === "5678", `pos-acct: revolving EX acctNum = ${revolving?.bureaus.experian?.accountNumber}`);
+assert(revolving?.bureaus.transunion === undefined, `pos-acct: revolving TU is undefined (N/A only)`);
+assert(revolving?.bureaus.equifax?.creditLimit === 5000, `pos-acct: revolving EQ limit = ${revolving?.bureaus.equifax?.creditLimit}`);
+assert(revolving?.bureaus.equifax?.balance === 1200, `pos-acct: revolving EQ balance = ${revolving?.bureaus.equifax?.balance}`);
+
+// Shape 2: Mortgage — all 3 bureaus
+const mortgage = posAcctReport.accounts.find(a => a.creditor === "SAMPLE MORTGAGE CO");
+assert(mortgage !== undefined, "pos-acct: mortgage account found");
+assert(mortgage?.category === "current", `pos-acct: mortgage category = ${mortgage?.category}`);
+assert(mortgage?.bureaus.equifax?.accountNumber === "M-0001", `pos-acct: mortgage EQ acctNum = ${mortgage?.bureaus.equifax?.accountNumber}`);
+assert(mortgage?.bureaus.experian?.balance === 180000, `pos-acct: mortgage EX balance = ${mortgage?.bureaus.experian?.balance}`);
+assert(mortgage?.bureaus.transunion?.highCredit === 200000, `pos-acct: mortgage TU highCredit = ${mortgage?.bureaus.transunion?.highCredit}`);
+assert(mortgage?.bureaus.equifax?.monthlyPayment === 1200, `pos-acct: mortgage EQ monthlyPmt = ${mortgage?.bureaus.equifax?.monthlyPayment}`);
+
+// Shape 3: Installment — EQ+EX, CLOSED
+const installment = posAcctReport.accounts.find(a => a.creditor === "SAMPLE AUTO FINANCE");
+assert(installment !== undefined, "pos-acct: installment account found");
+assert(installment?.category === "closed", `pos-acct: installment category = ${installment?.category}`);
+assert(installment?.bureaus.equifax?.accountStatus === "Closed", `pos-acct: installment EQ status = ${installment?.bureaus.equifax?.accountStatus}`);
+assert(installment?.bureaus.equifax?.highCredit === 25000, `pos-acct: installment EQ highCredit = ${installment?.bureaus.equifax?.highCredit}`);
+assert(installment?.bureaus.equifax?.balance === 0, `pos-acct: installment EQ balance = ${installment?.bureaus.equifax?.balance}`);
+
+// Shape 4: Other — EQ+TU, no EX
+const other = posAcctReport.accounts.find(a => a.creditor === "SAMPLE TELECOM");
+assert(other !== undefined, "pos-acct: other account found");
+assert(other?.category === "current", `pos-acct: other category = ${other?.category}`);
+assert(other?.bureaus.equifax?.accountNumber === "T-5555", `pos-acct: other EQ acctNum = ${other?.bureaus.equifax?.accountNumber}`);
+assert(other?.bureaus.experian === undefined, `pos-acct: other EX is undefined (N/A only)`);
+assert(other?.bureaus.transunion?.accountNumber === "T-5555", `pos-acct: other TU acctNum = ${other?.bureaus.transunion?.accountNumber}`);
+assert(other?.bureaus.transunion?.balance === 120, `pos-acct: other TU balance = ${other?.bureaus.transunion?.balance}`);
+
+// Inquiry address-strip: city/state/ZIP pattern
+console.log("\nInquiry address-strip: city/state/ZIP:");
+const cityZipFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "8. Inquiries",
+  "",
+  "Hard Inquiries",
+  "",
+  "Equifax",
+  "",
+  "Date Company Address",
+  "Nov 01, 2026  SAMPLE LENDER, TX 75201",
+  "Oct 15, 2026  ANOTHER BANK  New York, NY",
+  "",
+  "9. Collections",
+].join("\n");
+const czReport = parseFSNPDF(cityZipFixture);
+const czInq = czReport.inquiries.find(i => i.creditor === "SAMPLE LENDER");
+assert(czInq !== undefined, `city/zip: creditor stripped to SAMPLE LENDER (got ${czReport.inquiries.map(i => i.creditor).join(", ")})`);
 
 // ── Summary ─────────────────────────────────────────────────────
 

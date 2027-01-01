@@ -16,7 +16,7 @@ Table of Contents
 Equifax Experian TransUnion
 Consumer Statements 0 0 0
 Personal Information 1 1 1
-Inquiries 3 2 1
+Inquiries 5 3 1
 Public Records 0 0 0
 Collections 1 1 0
 
@@ -116,12 +116,15 @@ Date Company Address
 Jun 15, 2026  Capital One  Richmond, VA
 Mar 02, 2026  Discover Financial  Riverwoods, IL
 Jan 10, 2026  Synchrony Bank  Stamford, CT
+Nov 05, 2025  BASS PRO/CAPITAL ONE PO BOX 30285
+Sep 12, 2025  CIC MORTGAGE CREDIT 3000 Business Park Circle
 
 Experian
 
 Date Company Address
 Jun 15, 2026  Capital One  Richmond, VA
 Apr 20, 2026  Wells Fargo  San Francisco, CA
+Aug 01, 2025  EMS/TRUIST 12421 Meredith Drive Suite 330
 
 TransUnion
 
