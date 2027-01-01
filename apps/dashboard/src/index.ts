@@ -18,13 +18,16 @@ import { existsSync } from "node:fs";
 import {
   parseFSNAny,
   parseSmartCredit,
+  looksLikeSmartCredit3B,
   parseIIQPdf,
   listIIQPdfDisputes,
   isFSNPdfFormat,
+  parseFSNPDFPositioned,
   extractPdfPositionedItems,
   type PositionedItem,
 } from "@sweep/parsers";
-import { readFile } from "node:fs/promises";
+import type { CreditReport } from "@sweep/parsers";
+import { readFile, writeFile as fsWriteFile } from "node:fs/promises";
 import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
@@ -287,6 +290,121 @@ app.post("/api/pull", async (req, res) => {
     });
   }
 });
+
+// ─── Import: accept a saved credit report file (PDF or text) ─────────
+interface ImportBody {
+  fileName: string;
+  fileBase64: string;
+  clientName?: string;
+  platform?: "auto" | "fsn" | "iiq" | "smartcredit";
+}
+
+app.post("/api/import", async (req, res) => {
+  const body = req.body as ImportBody;
+  if (!body.fileName || !body.fileBase64) {
+    return res.status(400).json({ ok: false, error: "fileName and fileBase64 are required" });
+  }
+
+  try {
+    await mkdir(SANDBOX_DIR, { recursive: true });
+    const buf = Buffer.from(body.fileBase64, "base64");
+    const savedPath = resolve(SANDBOX_DIR, `import-${Date.now()}-${body.fileName}`);
+    await fsWriteFile(savedPath, buf);
+
+    const isPdf = body.fileName.toLowerCase().endsWith(".pdf");
+    let detectedPlatform = body.platform ?? "auto";
+
+    if (isPdf) {
+      const positioned = await extractPdfPositionedItems(savedPath);
+      const plainText = positioned.map((p) => p.str).join(" ");
+
+      if (detectedPlatform === "auto") {
+        if (looksLikeSmartCredit3B(plainText)) detectedPlatform = "smartcredit";
+        else if (isFSNPdfFormat(plainText)) detectedPlatform = "fsn";
+        else detectedPlatform = "iiq";
+      }
+
+      if (detectedPlatform === "iiq") {
+        const iiqReport = await parseIIQPdf(new Uint8Array(buf));
+        const iiqDisputes = listIIQPdfDisputes(iiqReport);
+        if (iiqReport.accounts.length === 0) {
+          return res.json({ ok: false, stage: "empty-parse", error: "No accounts found in this IIQ PDF." });
+        }
+        const disputables = iiqDisputes.map((d, idx) => ({
+          kind: "account" as const,
+          id: `iiq-${idx}-${d.bureau}`,
+          bureau: d.bureau,
+          creditor: d.creditor,
+          category: d.category,
+          detail: d.detail,
+        }));
+        const iiqFullName = iiqReport.personalInfo.fullName || (body.clientName ?? "").trim();
+        return res.json({
+          ok: true,
+          clientSlug: slug(iiqFullName),
+          capturedReportPath: savedPath,
+          report: { platform: "iiq", reportDate: null, totalAccounts: iiqReport.accounts.length },
+          disputables,
+          personalInfoCandidates: [],
+          prefilledClient: {
+            fullName: iiqFullName,
+            address: iiqReport.personalInfo.street,
+            cityStateZip: iiqReport.personalInfo.cityStateZip,
+            dob: iiqReport.personalInfo.dateOfBirth,
+            ssnLast4: "",
+          },
+        });
+      }
+
+      let report: CreditReport;
+      if (detectedPlatform === "smartcredit") {
+        report = parseSmartCredit(plainText);
+      } else {
+        report = parseFSNPDFPositioned(plainText, positioned);
+      }
+      return respondWithCreditReport(res, report, detectedPlatform, savedPath, body.clientName);
+    }
+
+    // Text file
+    const text = buf.toString("utf-8");
+    if (detectedPlatform === "auto") {
+      detectedPlatform = looksLikeSmartCredit3B(text) ? "smartcredit" : "fsn";
+    }
+    const report = detectedPlatform === "smartcredit" ? parseSmartCredit(text) : parseFSNAny(text);
+    return respondWithCreditReport(res, report, detectedPlatform, savedPath, body.clientName);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: (err as Error).message });
+  }
+});
+
+function respondWithCreditReport(
+  res: express.Response,
+  report: CreditReport,
+  platform: string,
+  savedPath: string,
+  clientName?: string,
+) {
+  if (report.accounts.length === 0) {
+    return res.json({ ok: false, stage: "empty-parse", error: "No accounts found in the imported file." });
+  }
+  const disputables = listDisputables(report);
+  const personalInfoCandidates = listPersonalInfo(report);
+  const prefilledClient = prefillClient(report, (clientName ?? "").trim());
+  return res.json({
+    ok: true,
+    clientSlug: slug(prefilledClient.fullName || clientName || ""),
+    capturedReportPath: savedPath,
+    report: {
+      platform,
+      reportDate: report.reportDate,
+      scores: report.scores,
+      summary: report.summary,
+    },
+    disputables,
+    personalInfoCandidates,
+    prefilledClient,
+  });
+}
 
 app.post("/api/generate", async (req, res) => {
   const body = req.body as GenerateBody;

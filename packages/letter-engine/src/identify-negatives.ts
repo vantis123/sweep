@@ -28,6 +28,7 @@ const LATE_CATEGORIES: ReadonlySet<AccountCategory> = new Set<AccountCategory>([
   "late90",
   "late120",
   "late150",
+  "late180",
 ]);
 
 function isClosed(detail: BureauAccountDetail | undefined): boolean {
@@ -149,10 +150,10 @@ function isAccountAutoDisputable(account: Account, allAccounts: readonly Account
     return hasOriginalCreditorTag(account);
   }
   if (LATE_CATEGORIES.has(account.category)) {
-    return anyBureauClosed(account);
+    return true;
   }
   if (account.isNegative && account.category !== "current") {
-    return anyBureauClosed(account);
+    return true;
   }
   return false;
 }

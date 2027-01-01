@@ -26,9 +26,15 @@ import {
   BUREAUS as IIQ_BUREAUS,
   parseIIQPdf,
   listIIQPdfDisputes,
+  parseFSNAny,
+  parseFSNPDFPositioned,
+  isFSNPdfFormat,
+  extractPdfPositionedItems,
+  parseSmartCredit,
+  looksLikeSmartCredit3B,
 } from "@sweep/parsers";
+import type { CreditReport } from "@sweep/parsers";
 import { captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
-import { parseSmartCredit, looksLikeSmartCredit3B } from "@sweep/parsers";
 import {
   BUREAU_CONTACTS,
   ACCOUNT_DISPUTE_REASONS,
@@ -61,12 +67,13 @@ const server = new McpServer(
       "AGENT WORKFLOW (recommended):",
       "  1. Call `sweep_pull_iiq_report` with the client's IIQ credentials.",
       "     Returns a PDF path of the rendered credit report.",
-      "  2. Call `sweep_extract_accounts` on the PDF path.",
-      "     Returns every account-detail listing with creditor name, per-bureau",
-      "     columns (TU/EX/EQ), Account #, Status, Payment Status, payment-",
-      "     history late marks (30/60/90/120/150/180-day buckets), and a list",
-      "     of pre-computed dispute targets per bureau. Bureau attribution is",
-      "     based on x-coordinate of each value in the PDF (via pdfjs-dist).",
+      "  2. Call `sweep_extract_accounts` on the file path (PDF or text).",
+      "     Auto-detects the platform (IIQ, MFSN, SmartCredit, FreezeCard).",
+      "     Returns every account with creditor name, per-bureau columns",
+      "     (TU/EX/EQ), Account #, Status, Payment Status, payment-history",
+      "     late marks, and negatives. For IIQ PDFs, also returns pre-computed",
+      "     dispute targets per bureau. For MFSN/SmartCredit, returns accounts",
+      "     with isNegative flags.",
       "  3. Review the disputes list; apply rules below to add/remove items.",
       "  4. Call `sweep_generate_letters` with client personal info and your",
       "     per-bureau dispute selections. Returns 3 PDF paths + breach.png",
@@ -212,42 +219,148 @@ server.registerTool(
 server.registerTool(
   "sweep_extract_accounts",
   {
-    title: "Extract every account from credit report PDF",
+    title: "Extract every account from a credit report file",
     description:
-      "Reads the IIQ credit-report PDF and returns every account with per-bureau " +
-      "fields (Account #, Account Status, Payment Status, Comments, Balance, etc.) " +
-      "and payment-history late marks (30/60/90/120/150/180-day buckets). " +
-      "Negatives are detected from Account Type 'Collection', Account Status " +
-      "'Derogatory', Payment Status 'Chargeoff/Late N Days', Comments, AND the " +
-      "Two-Year payment-history grid. Cross-bureau propagation: if any bureau is " +
-      "negative, all bureaus where the account is reporting get marked negative. " +
-      "Deferments (student loans in 'Payment deferred') are excluded per the " +
-      "default dispute-selection rule.",
+      "Reads a credit report file (PDF or text) and auto-detects the platform " +
+      "(IIQ, MyFreeScoreNow, SmartCredit, FreezeCard). Returns every account with " +
+      "per-bureau fields and payment-history late marks. Negatives are auto-detected. " +
+      "Accepts IIQ PDFs (rendered via page.pdf()), MFSN/FreezeCard PDFs (print-button " +
+      "downloads), or SmartCredit text captures.",
     inputSchema: {
-      pdfPath: z.string().describe("Path to the rendered credit-report PDF"),
+      filePath: z.string().describe("Path to the credit report file (PDF or saved text)"),
+      platform: z.enum(["auto", "iiq", "fsn", "smartcredit"]).default("auto")
+        .describe("Force a specific parser (default: auto-detect)"),
     },
   },
   async (args) => {
-    if (!existsSync(args.pdfPath)) {
-      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: `File not found: ${args.pdfPath}` }) }] };
+    if (!existsSync(args.filePath)) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: `File not found: ${args.filePath}` }) }] };
     }
-    const pdfBuffer = await readFile(args.pdfPath);
-    const report = await parseIIQPdf(new Uint8Array(pdfBuffer));
-    const disputes = listIIQPdfDisputes(report);
+
+    const isPdf = args.filePath.toLowerCase().endsWith(".pdf");
+    let detectedPlatform = args.platform;
+    let report: CreditReport | null = null;
+    let iiqPdfReport: Awaited<ReturnType<typeof parseIIQPdf>> | null = null;
+
+    if (isPdf) {
+      const pdfBuffer = await readFile(args.filePath);
+      const positioned = await extractPdfPositionedItems(args.filePath);
+      const plainText = positioned.map((p) => p.str).join(" ");
+
+      if (detectedPlatform === "auto") {
+        if (looksLikeSmartCredit3B(plainText)) {
+          detectedPlatform = "smartcredit";
+        } else if (isFSNPdfFormat(plainText)) {
+          detectedPlatform = "fsn";
+        } else {
+          detectedPlatform = "iiq";
+        }
+      }
+
+      if (detectedPlatform === "iiq") {
+        iiqPdfReport = await parseIIQPdf(new Uint8Array(pdfBuffer));
+      } else if (detectedPlatform === "fsn") {
+        report = parseFSNPDFPositioned(plainText, positioned);
+      } else if (detectedPlatform === "smartcredit") {
+        report = parseSmartCredit(plainText);
+      }
+    } else {
+      const text = await readFile(args.filePath, "utf-8");
+      if (detectedPlatform === "auto") {
+        detectedPlatform = looksLikeSmartCredit3B(text) ? "smartcredit" : "fsn";
+      }
+      if (detectedPlatform === "smartcredit") {
+        report = parseSmartCredit(text);
+      } else {
+        report = parseFSNAny(text);
+      }
+    }
+
+    if (iiqPdfReport) {
+      const disputes = listIIQPdfDisputes(iiqPdfReport);
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            ok: true,
+            platform: "iiq",
+            totalAccounts: iiqPdfReport.accounts.length,
+            totalNegativePerBureauDisputes: disputes.length,
+            perBureauCounts: {
+              transunion: disputes.filter((d) => d.bureau === "transunion").length,
+              experian: disputes.filter((d) => d.bureau === "experian").length,
+              equifax: disputes.filter((d) => d.bureau === "equifax").length,
+            },
+            accounts: iiqPdfReport.accounts,
+            disputes,
+          }, null, 2),
+        }],
+      };
+    }
+
+    if (!report) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: "Could not parse the report — unrecognized format" }) }] };
+    }
+
     return {
       content: [{
         type: "text",
         text: JSON.stringify({
           ok: true,
+          platform: detectedPlatform,
           totalAccounts: report.accounts.length,
-          totalNegativePerBureauDisputes: disputes.length,
-          perBureauCounts: {
-            transunion: disputes.filter((d) => d.bureau === "transunion").length,
-            experian: disputes.filter((d) => d.bureau === "experian").length,
-            equifax: disputes.filter((d) => d.bureau === "equifax").length,
-          },
+          totalNegative: report.accounts.filter((a) => a.isNegative).length,
+          scores: report.scores,
           accounts: report.accounts,
-          disputes,
+          inquiries: report.inquiries,
+          publicRecords: report.publicRecords,
+        }, null, 2),
+      }],
+    };
+  }
+);
+
+// ───────────── Tool 2b: sweep_parse_report ───────────────────────────
+//   Parse raw credit report text (from any platform) into a structured
+//   CreditReport. Use this when you have the report text already (e.g.,
+//   pasted, from a file, from a prior capture) instead of a PDF file.
+
+server.registerTool(
+  "sweep_parse_report",
+  {
+    title: "Parse credit report text into structured data",
+    description:
+      "Takes raw credit report text and parses it into structured JSON with " +
+      "scores, accounts, inquiries, and personal info. Auto-detects the platform " +
+      "(MyFreeScoreNow, SmartCredit, IIQ). Use this for imported/pasted report " +
+      "text. For PDF files, use sweep_extract_accounts instead.",
+    inputSchema: {
+      text: z.string().describe("Raw credit report text"),
+      platform: z.enum(["auto", "iiq", "fsn", "smartcredit"]).default("auto")
+        .describe("Force a specific parser (default: auto-detect)"),
+    },
+  },
+  async (args) => {
+    let detectedPlatform = args.platform;
+    if (detectedPlatform === "auto") {
+      detectedPlatform = looksLikeSmartCredit3B(args.text) ? "smartcredit" : "fsn";
+    }
+    const report = detectedPlatform === "smartcredit"
+      ? parseSmartCredit(args.text)
+      : parseFSNAny(args.text);
+    return {
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          ok: true,
+          platform: detectedPlatform,
+          totalAccounts: report.accounts.length,
+          totalNegative: report.accounts.filter((a) => a.isNegative).length,
+          scores: report.scores,
+          accounts: report.accounts,
+          inquiries: report.inquiries,
+          publicRecords: report.publicRecords,
+          personalInfo: report.personalInfo,
         }, null, 2),
       }],
     };
