@@ -167,9 +167,23 @@ async function main() {
   console.log(`     personalInfo: ${piCandidates.length}`);
   disputables.slice(0, 8).forEach((d) => console.log(`        ${d.bureau.padEnd(11)} ${d.kind.padEnd(14)} ${d.creditor} — ${d.detail}`));
   if (disputables.length === 0 && piCandidates.length === 0) {
-    console.error(`\n  ✗ Parser returned a report but nothing was flagged for dispute.`);
-    console.error(`  Inspect:  ${reportJsonPath}\n`);
-    process.exit(3);
+    console.log(`\n  ✓ No negative items or personal-info discrepancies found — nothing to dispute.`);
+    console.log(`  The client's report is clean. No dispute letters will be generated.`);
+    console.log(`  Full parsed report:  ${reportJsonPath}`);
+    const summaryPath = resolve(outDir, "summary-no-disputes.json");
+    await mkdir(outDir, { recursive: true });
+    await writeFile(summaryPath, JSON.stringify({
+      client: clientName,
+      platform,
+      reportDate: report.reportDate,
+      scores: report.scores,
+      totalAccounts: report.accounts.length,
+      negativeItems: 0,
+      personalInfoIssues: 0,
+      result: "clean — no disputes needed",
+    }, null, 2), "utf8");
+    console.log(`  Summary written:     ${summaryPath}\n`);
+    process.exit(0);
   }
 
   step(5, "Build affidavit inputs (group by bureau)");

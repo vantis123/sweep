@@ -99,6 +99,7 @@ export function parseFSNPDF(text: string): CreditReport {
   extractAccountTypeSummary(lines, report);
   extractAccounts(lines, report);
   extractCollectionsSection(lines, report);
+  extractPersonalInfo(lines, report);
   extractInquiries(lines, report);
 
   if (!report.scores.equifax) report.warnings.push("Missing equifax score");
@@ -556,15 +557,26 @@ function pickCategory(
   return "unknown";
 }
 
-// ── Inquiry extraction ──────────────────────────────────────────
+// ── Personal Information extraction ─────────────────────────────
 
-const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
-const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
+const PI_BUREAU_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
 
-function extractInquiries(lines: string[], report: CreditReport): void {
+type PIField = "name" | "birthYear" | "currentAddress" | "employer" | "phone";
+
+const PI_LABEL_MAP: [RegExp, PIField][] = [
+  [/^Name$/i, "name"],
+  [/^Date of Birth$/i, "birthYear"],
+  [/^Year of Birth$/i, "birthYear"],
+  [/^DOB$/i, "birthYear"],
+  [/^Current Address$/i, "currentAddress"],
+  [/^Employer$/i, "employer"],
+  [/^Phone$/i, "phone"],
+];
+
+function extractPersonalInfo(lines: string[], report: CreditReport): void {
   let start = -1;
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*9\.\s*Inquiries\s*$/.test(lines[i] ?? "")) {
+    if (/^\s*\d+\.\s*Personal Information\s*$/i.test(lines[i] ?? "")) {
       start = i + 1;
       break;
     }
@@ -573,7 +585,65 @@ function extractInquiries(lines: string[], report: CreditReport): void {
 
   let end = lines.length;
   for (let i = start; i < lines.length; i++) {
-    if (/^\s*10\./.test(lines[i] ?? "") || /^\s*11\./.test(lines[i] ?? "")) {
+    if (/^\s*\d+\./.test(lines[i] ?? "") && !/Personal Information/i.test(lines[i] ?? "")) {
+      end = i;
+      break;
+    }
+  }
+
+  const info: typeof report.personalInfo = {};
+  let currentField: PIField | null = null;
+  let currentBureau: Bureau | null = null;
+
+  for (let i = start; i < end; i++) {
+    const line = (lines[i] ?? "").trim();
+    if (!line) continue;
+
+    const labelMatch = PI_LABEL_MAP.find(([re]) => re.test(line));
+    if (labelMatch) {
+      currentField = labelMatch[1];
+      currentBureau = null;
+      continue;
+    }
+
+    const bureauMatch = line.match(PI_BUREAU_RE);
+    if (bureauMatch) {
+      currentBureau = bureauMatch[1]!.toLowerCase() as Bureau;
+      continue;
+    }
+
+    if (currentField && currentBureau) {
+      if (!info[currentField]) info[currentField] = {};
+      const existing = info[currentField]![currentBureau];
+      if (existing) {
+        info[currentField]![currentBureau] = existing + ", " + line;
+      } else {
+        info[currentField]![currentBureau] = line;
+      }
+    }
+  }
+
+  report.personalInfo = info;
+}
+
+// ── Inquiry extraction ──────────────────────────────────────────
+
+const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
+const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
+
+function extractInquiries(lines: string[], report: CreditReport): void {
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*\d+\.\s*Inquiries\s*$/.test(lines[i] ?? "")) {
+      start = i + 1;
+      break;
+    }
+  }
+  if (start < 0) return;
+
+  let end = lines.length;
+  for (let i = start; i < lines.length; i++) {
+    if (/^\s*\d+\./.test(lines[i] ?? "") && !/Inquiries/i.test(lines[i] ?? "")) {
       end = i;
       break;
     }
