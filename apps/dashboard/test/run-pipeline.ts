@@ -226,8 +226,9 @@ async function main() {
     }));
 
   const piName = report.personalInfo.name;
+  const isDashName = (s?: string) => !s || /^[\u2014\u2013\-]+$/.test(s.trim()) || s.trim().length <= 2;
   const firstName =
-    (piName?.experian ?? piName?.equifax ?? piName?.transunion ?? clientName);
+    [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n)) ?? clientName;
   const piAddr = report.personalInfo.currentAddress;
   const firstAddr = (piAddr?.experian ?? piAddr?.equifax ?? piAddr?.transunion ?? "").trim();
   let address = firstAddr;
@@ -286,7 +287,8 @@ async function main() {
   }
 
   for (const { bureau, input } of perBureau) {
-    const bureauName = piName?.[bureau] ?? firstName;
+    const rawBureauName = piName?.[bureau];
+    const bureauName = isDashName(rawBureauName) ? firstName : rawBureauName!;
     const bAddr = piAddr?.[bureau]?.trim() ?? "";
     const addrParts = bAddr ? splitAddr(bAddr) : { address, cityStateZip };
     input.client = { ...input.client, fullName: bureauName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
