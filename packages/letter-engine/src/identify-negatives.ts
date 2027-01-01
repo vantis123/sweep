@@ -108,8 +108,8 @@ function normalizeCreditorPrefix(name: string): string {
 }
 
 /**
- * Auto-dispute rule. Mirrors Phillip's manual selection criteria from
- * Kelly Michonda's Round 1 file (May 2026):
+ * Auto-dispute rule. Mirrors the manual selection criteria from
+ * a typical Round 1 dispute file:
  *   - Chargeoffs / foreclosures / repos / bankruptcies → flag, EXCEPT skip
  *     a chargeoff lacking "(Original Creditor: …)" if another chargeoff
  *     entry exists that DOES have the tag and shares the same creditor-name
@@ -119,7 +119,7 @@ function normalizeCreditorPrefix(name: string): string {
  *     Creditor: …)" tag. Without that, the entry is typically a duplicate
  *     or furnisher-side listing.
  *   - Late-payment categories → only on CLOSED accounts (flag regardless of
- *     paid status — historical lates still hurt the score per Phillip).
+ *     paid status — historical lates still hurt the score).
  *   - Anything else with isNegative=true → only if closed.
  */
 function isAccountAutoDisputable(account: Account, allAccounts: readonly Account[]): boolean {

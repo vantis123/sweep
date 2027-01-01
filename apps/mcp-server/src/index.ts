@@ -10,7 +10,7 @@
  *   sweep_generate_letters    client info + per-bureau dispute selections → 3 dispute letter PDFs
  *
  * Add to ~/.claude/mcp.json:
- *   { "mcpServers": { "sweep": { "command": "node", "args": ["/Users/Krownz/sweep/apps/mcp-server/src/index.ts"] } } }
+ *   { "mcpServers": { "sweep": { "command": "node", "args": ["/absolute/path/to/sweep/apps/mcp-server/src/index.ts"] } } }
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -161,8 +161,8 @@ server.registerTool(
       "'Derogatory', Payment Status 'Chargeoff/Late N Days', Comments, AND the " +
       "Two-Year payment-history grid. Cross-bureau propagation: if any bureau is " +
       "negative, all bureaus where the account is reporting get marked negative. " +
-      "Deferments (student loans in 'Payment deferred') are excluded per Phillip's " +
-      "rule.",
+      "Deferments (student loans in 'Payment deferred') are excluded per the " +
+      "default dispute-selection rule.",
     inputSchema: {
       pdfPath: z.string().describe("Path to the rendered credit-report PDF"),
     },
@@ -225,7 +225,7 @@ server.registerTool(
       "Each letter is an Affidavit of Truth that includes the FCRA §605B statute and a breach " +
       "screenshot bundled in. Returns the PDF paths.",
     inputSchema: {
-      clientSlug: z.string().describe("Used as folder name under letters/ (e.g., 'kelly-michonda')"),
+      clientSlug: z.string().describe("Used as folder name under letters/ (e.g., 'jane-doe')"),
       client: ClientInfoSchema,
       perBureauDisputes: z.array(PerBureauDisputeSchema),
       letterDate: z.string().optional().describe("Defaults to today"),
