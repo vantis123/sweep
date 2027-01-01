@@ -12,7 +12,7 @@
     font-size: 11.5pt;
     line-height: 1.45;
     margin: 0;
-    white-space: pre-wrap;
+    white-space: normal;
   }
   .from, .meta, .to {
     margin-bottom: 14pt;
@@ -82,12 +82,12 @@
   </div>
   {{/each}}
 {{else}}
-  {{#if items.length}}
+  {{#if items}}
   <div class="accounts-header">Disputed Account(s):</div>
   {{#each items}}
   <div class="account-block">
     <div class="account-field">Creditor/Furnisher: {{this.creditor}}</div>
-    <div class="account-field">Account Number: {{#if this.accountNumber}}{{this.accountNumber}}{{else}}Unknown{{/if}}</div>
+    <div class="account-field">Account Number: {{#if this.accountNumber}}{{maskAccount this.accountNumber}}{{else}}On File{{/if}}</div>
     {{#if this.balance}}<div class="account-field">Balance Reported: {{formatBalance this.balance}}</div>{{/if}}
     <div class="account-field">Reason for Dispute: {{#if this.reasonText}}{{this.reasonText}}{{else}}{{../sharedReason}}{{/if}}</div>
   </div>

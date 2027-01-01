@@ -62,6 +62,13 @@ Handlebars.registerHelper("formatBalance", function (val: number | null | undefi
   return "$" + Number(val).toLocaleString();
 });
 
+Handlebars.registerHelper("maskAccount", function (val: string | undefined) {
+  if (!val) return "";
+  const digits = val.replace(/\D/g, "");
+  if (digits.length <= 4) return val;
+  return "xxxx-" + digits.slice(-4);
+});
+
 export async function renderAffidavitHtml(input: AffidavitInput): Promise<string> {
   const tpl = await loadTemplate();
   const sharedReason =

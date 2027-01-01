@@ -235,7 +235,7 @@
 
     show(statusCard);
     document.getElementById('statusHeadline').textContent = 'Generating three letters…';
-    document.getElementById('statusBody').textContent = 'Building the Affidavit of Truth for each bureau, merging the FCRA §605B statute, and bundling the breach screenshot. About 20 seconds.';
+    document.getElementById('statusBody').textContent = 'Building dispute letters for each bureau. About 20 seconds.';
 
     try {
       const resp = await fetch('/api/generate', {
@@ -294,6 +294,10 @@
           bureau: item.bureau,
           creditor: item.creditor,
           detail: item.detail,
+          accountNumber: item.accountNumber,
+          balance: item.balance,
+          date: item.date,
+          kind: item.kind,
           reasonId,
           customReasonText,
         });
@@ -303,7 +307,7 @@
   }
 
   function renderResult(json, name) {
-    resultLede.textContent = `Three Affidavit of Truth letters for ${name} have been written to ${json.outDir}. Each PDF contains the affidavit, the FCRA §605B statute, and the breach screenshot. Print, sign, and mail certified with return receipt.`;
+    resultLede.textContent = `Three dispute letters for ${name} have been written to ${json.outDir}. Each PDF contains the dispute letter and supporting documentation. Print, sign, and mail certified with return receipt.`;
     letterLinks.innerHTML = json.letters.map((l) => {
       const bureauName = state.bureauContacts[l.bureau]?.displayName || cap(l.bureau);
       return `
@@ -314,6 +318,31 @@
       `;
     }).join('');
   }
+
+  document.getElementById('demoBtn').addEventListener('click', async () => {
+    show(statusCard);
+    document.getElementById('statusHeadline').textContent = 'Loading sample report…';
+    document.getElementById('statusBody').textContent = 'No credentials needed. Using a synthetic credit report to show how Sweep works.';
+    try {
+      const resp = await fetch('/api/demo');
+      const json = await resp.json();
+      state.clientSlug = json.clientSlug || 'sample-client';
+      state.platform = (json.report && json.report.platform) || 'fsn';
+      state.capturedReportPath = null;
+      state.disputables = json.disputables || [];
+      state.personalInfoCandidates = json.personalInfoCandidates || [];
+      prefillClientForm(json.prefilledClient || {});
+      renderScoreRow(json.report);
+      renderItemsTable();
+      renderPiTable();
+      const itemCount = state.disputables.length;
+      reviewLede.textContent = `Sample report: ${itemCount} disputable item${itemCount === 1 ? '' : 's'} flagged. This is synthetic data. Pick reasons, then generate to see what the letters look like.`;
+      show(reviewCard);
+    } catch (err) {
+      errorBody.textContent = err?.message || String(err);
+      show(errorCard);
+    }
+  });
 
   backToFormBtn.addEventListener('click', () => show(formCard));
   newClientBtn.addEventListener('click', () => {

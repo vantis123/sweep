@@ -3,8 +3,8 @@
  *
  * Single-page web app that runs on localhost. Student enters FSN/IIQ creds,
  * hits Pull. Sweep captures + parses the report. Student reviews flagged
- * negatives + personal info, picks reasons, hits Generate. Three Affidavit
- * of Truth PDFs are written to ./letters/{client}/ and returned as links.
+ * negatives + personal info, picks reasons, hits Generate. Three dispute
+ * letter PDFs are written to ./letters/{client}/ and returned as links.
  *
  *   npm run start    # → http://localhost:7879
  */
@@ -86,6 +86,31 @@ app.get("/api/reasons", (_req, res) => {
     accountReasons: ACCOUNT_DISPUTE_REASONS,
     personalInfoReasons: PERSONAL_INFO_DISPUTE_REASONS,
     bureauContacts: BUREAU_CONTACTS,
+  });
+});
+
+app.get("/api/demo", (_req, res) => {
+  const report = syntheticReport();
+  const disputables = listDisputables(report);
+  const personalInfoCandidates = listPersonalInfo(report);
+  return res.json({
+    ok: true,
+    clientSlug: "sample-client",
+    report: {
+      platform: report.platform,
+      reportDate: report.reportDate,
+      scores: report.scores,
+      summary: report.summary,
+    },
+    disputables,
+    personalInfoCandidates,
+    prefilledClient: {
+      fullName: "John Q Public",
+      address: "445 OAK ST",
+      cityStateZip: "AUSTIN, TX 78701",
+      dob: "04/12/1987",
+      ssnLast4: "4271",
+    },
   });
 });
 
@@ -421,6 +446,79 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
     cityStateZip,
     dob: birthYear ? `01/01/${birthYear}` : "",
     ssnLast4: ssn,
+  };
+}
+
+function syntheticReport(): ReturnType<typeof parseFSNAny> {
+  return {
+    platform: "fsn",
+    reportDate: "2026-05-23",
+    referenceNumber: null,
+    scores: { equifax: 542, experian: 538, transunion: 551 },
+    summary: {
+      equifax: { totalAccounts: 8, negativeAccounts: 3, inquiries: 4 },
+      experian: { totalAccounts: 8, negativeAccounts: 3, inquiries: 5 },
+      transunion: { totalAccounts: 7, negativeAccounts: 2, inquiries: 3 },
+    },
+    accounts: [
+      {
+        creditor: "PORTFOLIO RECOVERY ASSOC (Original Creditor: AT&T WIRELESS)",
+        category: "collection", isNegative: true,
+        bureaus: {
+          experian: { accountNumber: "PR-44182", accountStatus: "Collection", balance: 1247, dateOpened: "08/12/2024", paymentStatus: "In Collection" },
+          equifax: { accountNumber: "PR-44182", accountStatus: "Collection", balance: 1247, dateOpened: "08/12/2024", paymentStatus: "In Collection" },
+          transunion: { accountNumber: "PR-44182", accountStatus: "Collection", balance: 1247, dateOpened: "08/12/2024", paymentStatus: "In Collection" },
+        },
+      },
+      {
+        creditor: "CAPITAL ONE BANK USA",
+        category: "chargeoff", isNegative: true,
+        bureaus: {
+          experian: { accountNumber: "517805XX", accountStatus: "Charged Off", balance: 2840, dateOpened: "03/04/2022", paymentStatus: "Charge Off" },
+          equifax: { accountNumber: "517805XX", accountStatus: "Charged Off", balance: 2840, dateOpened: "03/04/2022", paymentStatus: "Charge Off" },
+        },
+      },
+      {
+        creditor: "MIDLAND CREDIT MGMT (Original Creditor: SYNCHRONY BANK)",
+        category: "collection", isNegative: true,
+        bureaus: {
+          experian: { accountNumber: "MCM-9921", accountStatus: "Collection", balance: 612, dateOpened: "01/22/2025", paymentStatus: "In Collection" },
+          transunion: { accountNumber: "MCM-9921", accountStatus: "Collection", balance: 612, dateOpened: "01/22/2025", paymentStatus: "In Collection" },
+        },
+      },
+      {
+        creditor: "CHASE CARD SERVICES",
+        category: "current", isNegative: false,
+        bureaus: {
+          experian: { accountNumber: "414709XX", accountStatus: "Open", balance: 410, creditLimit: 4500, paymentStatus: "Current" },
+          equifax: { accountNumber: "414709XX", accountStatus: "Open", balance: 410, creditLimit: 4500, paymentStatus: "Current" },
+          transunion: { accountNumber: "414709XX", accountStatus: "Open", balance: 410, creditLimit: 4500, paymentStatus: "Current" },
+        },
+      },
+    ],
+    inquiries: [
+      { bureau: "experian" as const, creditor: "ONEMAIN FINANCIAL", date: "2025-11-04", type: "hard" as const },
+      { bureau: "experian" as const, creditor: "LENDINGTREE", date: "2025-09-21", type: "hard" as const },
+      { bureau: "equifax" as const, creditor: "BEST EGG", date: "2025-10-15", type: "hard" as const },
+    ],
+    publicRecords: [
+      { bureau: "experian" as const, type: "Civil Judgment", date: "2024-02-10", amount: 1850, status: "Satisfied" },
+    ],
+    personalInfo: {
+      name: { experian: "JOHN Q PUBLIC", equifax: "JOHN PUBLIC", transunion: "J PUBLIC" },
+      currentAddress: {
+        experian: "445 OAK ST, AUSTIN, TX 78701",
+        equifax: "445 OAK ST, AUSTIN, TX 78701",
+        transunion: "12 OLD DRIVE, HOUSTON, TX 77002",
+      },
+      previousAddresses: { experian: ["88 PINE LN, DALLAS, TX 75201"] },
+      employer: { experian: "ACME LOGISTICS", equifax: "ACME LOGISTICS LLC" },
+      phone: { experian: "(512) 555-0143" },
+      ssnLast4: { experian: "4271", equifax: "4271", transunion: "4271" },
+      birthYear: { experian: "1987" },
+    },
+    warnings: [],
+    errors: [],
   };
 }
 

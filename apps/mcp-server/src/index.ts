@@ -55,7 +55,7 @@ const server = new McpServer(
       "Sweep is a dispute-letter agent. It logs into a client's",
       "IdentityIQ account, renders the 3-bureau credit report as a PDF (via",
       "page.pdf() after clicking 'Print this page'), extracts every account,",
-      "and generates three Affidavit of Truth dispute letters (one per bureau)",
+      "and generates three dispute letters (one per bureau)",
       "ready to print and mail certified.",
       "",
       "AGENT WORKFLOW (recommended):",
@@ -279,11 +279,10 @@ const PerBureauDisputeSchema = z.object({
 server.registerTool(
   "sweep_generate_letters",
   {
-    title: "Generate Affidavit of Truth letters per bureau",
+    title: "Generate dispute letters per bureau",
     description:
       "Renders 3 dispute letter PDFs (one per bureau) containing the disputes you selected. " +
-      "Each letter is an Affidavit of Truth that includes the FCRA §605B statute and a breach " +
-      "screenshot bundled in. Returns the PDF paths.",
+      "Each letter includes FCRA legal citations and supporting documentation. Returns the PDF paths.",
     inputSchema: {
       clientSlug: z.string().describe("Used as folder name under letters/ (e.g., 'jane-doe')"),
       client: ClientInfoSchema,

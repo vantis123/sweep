@@ -45,7 +45,7 @@ function mockReport(): CreditReport {
     },
     accounts: [
       {
-        creditor: "PORTFOLIO RECOVERY ASSOC",
+        creditor: "PORTFOLIO RECOVERY ASSOC (Original Creditor: AT&T WIRELESS)",
         category: "collection",
         isNegative: true,
         bureaus: {
@@ -64,7 +64,7 @@ function mockReport(): CreditReport {
         },
       },
       {
-        creditor: "MIDLAND CREDIT MGMT",
+        creditor: "MIDLAND CREDIT MGMT (Original Creditor: SYNCHRONY BANK)",
         category: "collection",
         isNegative: true,
         bureaus: {
@@ -137,6 +137,10 @@ async function main() {
     bureau: d.bureau,
     creditor: d.creditor,
     detail: d.detail,
+    accountNumber: d.accountNumber,
+    balance: d.balance,
+    date: d.date,
+    kind: d.kind,
     reasonId: ACCOUNT_DISPUTE_REASONS[i % ACCOUNT_DISPUTE_REASONS.length].id,
   }));
 
@@ -171,8 +175,8 @@ async function main() {
 
   for (const { bureau, input } of perBureau) {
     const html = await renderAffidavitHtml(input);
-    if (!html.includes("AFFIDAVIT OF TRUTH")) {
-      throw new Error(`Rendered HTML for ${bureau} missing AFFIDAVIT OF TRUTH heading.`);
+    if (!html.includes("Dispute Letter") && !html.includes("To Whom It May Concern")) {
+      throw new Error(`Rendered HTML for ${bureau} missing expected letter content.`);
     }
     if (!html.includes(input.bureau.displayName)) {
       throw new Error(`Rendered HTML for ${bureau} missing bureau name in addressee block.`);
