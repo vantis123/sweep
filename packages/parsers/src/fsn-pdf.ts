@@ -346,6 +346,9 @@ const HEADER_RE = /^(\d+)\.(\d+)\s+(.+?)(?:\s+\(([A-Z][A-Z0-9 \-\/]*?)\))?\s*$/;
 const TOC_TAIL_RE = /\s+\d{1,3}$/;
 const TOC_PAREN_TAIL_RE = /\)\s+\d{1,3}$/;
 
+// Top-level section heading ("11. Collections", "12. Public Records") — NOT a sub-item like "2.1"
+const SECTION_HEADING_RE = /^\d+\.\s+[A-Za-z]/;
+
 function extractAccounts(lines: string[], report: CreditReport): void {
   type AccountHeader = {
     line: number;
@@ -383,7 +386,16 @@ function extractAccounts(lines: string[], report: CreditReport): void {
   for (let h = 0; h < headers.length; h++) {
     const header = headers[h]!;
     const next = headers[h + 1];
-    const blockEnd = next?.line ?? lines.length;
+    let blockEnd = next?.line ?? lines.length;
+    // Cap at the next top-level section heading so the last account in a
+    // section doesn't bleed into Collections / Public Records / Inquiries.
+    for (let k = header.line + 1; k < blockEnd; k++) {
+      const raw = (lines[k] ?? "").trim();
+      if (SECTION_HEADING_RE.test(raw) && !HEADER_RE.test(raw)) {
+        blockEnd = k;
+        break;
+      }
+    }
     const block = lines.slice(header.line + 1, blockEnd);
 
     const isCollectionsSection = header.section === 11;
@@ -1257,7 +1269,16 @@ function extractAccountsPositioned(
 
   for (let h = 0; h < headers.length; h++) {
     const header = headers[h]!;
-    const nextIdx = headers[h + 1]?.posLineIdx ?? posLines.length;
+    let nextIdx = headers[h + 1]?.posLineIdx ?? posLines.length;
+    // Cap at the next top-level section heading so the last account in a
+    // section doesn't bleed into Collections / Public Records / Inquiries.
+    for (let k = header.posLineIdx + 1; k < nextIdx; k++) {
+      const lineText = posLines[k]!.map(it => it.str).join(" ").trim();
+      if (SECTION_HEADING_RE.test(lineText) && !HEADER_RE.test(lineText)) {
+        nextIdx = k;
+        break;
+      }
+    }
     const blockLines = posLines.slice(header.posLineIdx + 1, nextIdx);
 
     const isCollectionsSection = header.section === 11;
@@ -1394,9 +1415,9 @@ const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
 const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
 
 const ADDR_TOKEN_RE =
-  /(?:\s+(?:PO\s+BOX\s+\d|(?:SUITE|STE)[\s.]+\S|\d{1,6}\s+[A-Z][a-z])|[,\s]\s*[A-Z]{2}\s+\d{5}).*/i;
+  /(?:\s+(?:PO\s+BOX\s+\d+|(?:SUITE|STE)[\s.]+\S+|\d{1,6}\s+(?:(?:N|S|E|W|NE|NW|SE|SW)\s+)?(?:[A-Za-z]+\s+){0,4}(?:ST|RD|DR|DRIVE|AVE|BLVD|TRL|TRAIL|LN|WAY|CT|PKWY|HWY|FWY|FW|CIR|CIRCLE|PL|PLZ|SQ|TER|LOOP)\b)|[,\s]\s*[A-Z]{2}\s+\d{5}).*/i;
 
-function stripInquiryAddress(raw: string): string {
+export function stripInquiryAddress(raw: string): string {
   return raw.replace(ADDR_TOKEN_RE, "").trim();
 }
 

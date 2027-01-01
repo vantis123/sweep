@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat } from "../src/fsn-pdf.ts";
+import { parseFSNPDF, parseFSNPDFPositioned, isFSNPdfFormat, stripInquiryAddress } from "../src/fsn-pdf.ts";
 import type { PositionedItem } from "../src/fsn-pdf.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -1126,6 +1126,163 @@ const cityZipFixture = [
 const czReport = parseFSNPDF(cityZipFixture);
 const czInq = czReport.inquiries.find(i => i.creditor === "SAMPLE LENDER");
 assert(czInq !== undefined, `city/zip: creditor stripped to SAMPLE LENDER (got ${czReport.inquiries.map(i => i.creditor).join(", ")})`);
+
+// ── Collections boundary (text): last account NOT contaminated ──
+
+console.log("\nCollections boundary (text-based):");
+const collBoundaryTextFixture = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "2.1 Good Bank (OPEN)",
+  "Account Number 1111 2222 3333",
+  "Account Status Open Open Open",
+  "Date Reported 12/01/2026 12/01/2026 12/01/2026",
+  "",
+  "6. Collections",
+  "",
+  "6.1 Bad Collector (COLLECTION)",
+  "Account Number 9999 8888 7777",
+  "Account Status Collection Collection Collection",
+  "Balance $500 $500 $500",
+  "",
+].join("\n");
+
+const cbTextReport = parseFSNPDF(collBoundaryTextFixture);
+const cbGoodBank = cbTextReport.accounts.find(a => a.creditor === "Good Bank");
+assert(cbGoodBank !== undefined, "coll-boundary-text: Good Bank found");
+assert(
+  cbGoodBank?.bureaus.equifax?.accountNumber === "1111",
+  `coll-boundary-text: EQ acct# is 1111, not 9999 (got "${cbGoodBank?.bureaus.equifax?.accountNumber}")`
+);
+assert(
+  cbGoodBank?.bureaus.equifax?.accountStatus === "Open",
+  `coll-boundary-text: EQ status is Open (got "${cbGoodBank?.bureaus.equifax?.accountStatus}")`
+);
+
+// ── Collections boundary (positioned): last account NOT contaminated ──
+
+console.log("\nCollections boundary (positioned):");
+const cbPosItems: PositionedItem[] = [
+  // Account header
+  { str: "2.1", x: 50, y: 700, page: 2 },
+  { str: "Good", x: 80, y: 700, page: 2 },
+  { str: "Bank", x: 110, y: 700, page: 2 },
+  { str: "(OPEN)", x: 145, y: 700, page: 2 },
+
+  // Bureau header
+  { str: "Equifax", x: 200, y: 680, page: 2 },
+  { str: "Experian", x: 350, y: 680, page: 2 },
+  { str: "TransUnion", x: 500, y: 680, page: 2 },
+
+  // Account Number row
+  { str: "Account Number", x: 50, y: 660, page: 2 },
+  { str: "1111", x: 200, y: 660, page: 2 },
+  { str: "2222", x: 350, y: 660, page: 2 },
+  { str: "3333", x: 500, y: 660, page: 2 },
+
+  // Account Status row
+  { str: "Account Status", x: 50, y: 640, page: 2 },
+  { str: "Open", x: 200, y: 640, page: 2 },
+  { str: "Open", x: 350, y: 640, page: 2 },
+  { str: "Open", x: 500, y: 640, page: 2 },
+
+  // Collections section heading (should NOT bleed into Good Bank)
+  { str: "6.", x: 50, y: 600, page: 2 },
+  { str: "Collections", x: 70, y: 600, page: 2 },
+
+  // Collections sub-item
+  { str: "6.1", x: 50, y: 580, page: 2 },
+  { str: "Bad", x: 80, y: 580, page: 2 },
+  { str: "Collector", x: 105, y: 580, page: 2 },
+  { str: "(COLLECTION)", x: 160, y: 580, page: 2 },
+
+  // Collections bureau header
+  { str: "Equifax", x: 200, y: 560, page: 2 },
+  { str: "Experian", x: 350, y: 560, page: 2 },
+  { str: "TransUnion", x: 500, y: 560, page: 2 },
+
+  // Collections Account Number row
+  { str: "Account Number", x: 50, y: 540, page: 2 },
+  { str: "9999", x: 200, y: 540, page: 2 },
+  { str: "8888", x: 350, y: 540, page: 2 },
+  { str: "7777", x: 500, y: 540, page: 2 },
+];
+
+const cbPosText = [
+  "Three Bureau Credit Report",
+  "Test Client | Jan 01, 2027",
+  "",
+  "Equifax1",
+  "650",
+  "Fair",
+  "Experian1",
+  "660",
+  "Fair",
+  "TransUnion1",
+  "670",
+  "Fair",
+  "",
+  "2.1 Good Bank (OPEN)",
+  "Account Number 1111 2222 3333",
+  "Account Status Open Open Open",
+  "",
+  "6. Collections",
+  "6.1 Bad Collector (COLLECTION)",
+  "Account Number 9999 8888 7777",
+].join("\n");
+
+const cbPosReport = parseFSNPDFPositioned(cbPosText, cbPosItems);
+const cbPosGoodBank = cbPosReport.accounts.find(a => a.creditor === "Good Bank");
+assert(cbPosGoodBank !== undefined, "coll-boundary-pos: Good Bank found");
+assert(
+  cbPosGoodBank?.bureaus.equifax?.accountNumber === "1111",
+  `coll-boundary-pos: EQ acct# is 1111, not 9999 (got "${cbPosGoodBank?.bureaus.equifax?.accountNumber}")`
+);
+assert(
+  cbPosGoodBank?.bureaus.equifax?.accountStatus === "Open",
+  `coll-boundary-pos: EQ status is Open (got "${cbPosGoodBank?.bureaus.equifax?.accountStatus}")`
+);
+
+// ── ADDR_TOKEN_RE: uppercase directional streets should strip ───
+
+console.log("\nADDR_TOKEN_RE (strip uppercase directional streets):");
+const addrStripCases: [string, string][] = [
+  ["VYSTAR CU 100 W BAY ST JACKSONVILLE", "VYSTAR CU"],
+  ["BANK ABC 123 N MAIN ST", "BANK ABC"],
+  ["COMPANY XYZ 456 SW ELM DR", "COMPANY XYZ"],
+  ["LENDER INC 789 NE OAK AVE", "LENDER INC"],
+  ["FINANCE CO 200 SE PINE BLVD", "FINANCE CO"],
+];
+for (const [input, expected] of addrStripCases) {
+  const result = stripInquiryAddress(input);
+  assert(result === expected, `strip "${input}" → "${expected}" (got "${result}")`);
+}
+
+// ── ADDR_TOKEN_RE: real company names should NOT strip ──────────
+
+console.log("\nADDR_TOKEN_RE (preserve real company names):");
+const addrKeepCases = [
+  "CAPITAL ONE 360 SAVINGS",
+  "21ST MORTGAGE CORP",
+  "1ST FRANKLIN FINANCIAL",
+  "BANK OF AMERICA, NA",
+  "CREDIT ONE BANK NA",
+];
+for (const input of addrKeepCases) {
+  const result = stripInquiryAddress(input);
+  assert(result === input, `keep "${input}" intact (got "${result}")`);
+}
 
 // ── Summary ─────────────────────────────────────────────────────
 
