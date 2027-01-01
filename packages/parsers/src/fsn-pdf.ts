@@ -1414,11 +1414,46 @@ function findTextBlock(
 const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
 const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
 
-const ADDR_TOKEN_RE =
-  /(?:\s+(?:PO\s+BOX\s+\d+|(?:SUITE|STE)[\s.]+\S+|\d{1,6}\s+(?:(?:N|S|E|W|NE|NW|SE|SW)\s+)?(?:[A-Za-z]+\s+){0,4}(?:ST|RD|DR|DRIVE|AVE|BLVD|TRL|TRAIL|LN|WAY|CT|PKWY|HWY|FWY|FW|CIR|CIRCLE|PL|PLZ|SQ|TER|LOOP)\b)|[,\s]\s*[A-Z]{2}\s+\d{5}).*/i;
+const ADDR_SUFFIXES = new Set([
+  "STREET", "ST", "STRE", "AVENUE", "AVE", "AVEN", "ROAD", "RD",
+  "DRIVE", "DR", "BOULEVARD", "BLVD", "LANE", "LN", "COURT", "CT",
+  "CIRCLE", "CIR", "PLACE", "PL", "PARKWAY", "PKWY", "HIGHWAY", "HWY",
+  "FREEWAY", "FWY", "FW", "TRAIL", "TRL", "WAY", "TERRACE", "TER",
+  "PLAZA", "PLZ", "SQUARE", "SQ", "LOOP", "CENTER", "CTR", "FLOOR", "FL",
+]);
+
+const ADDR_DIRECTIONALS = new Set([
+  "N", "S", "E", "W", "NE", "NW", "SE", "SW",
+  "NORTH", "SOUTH", "EAST", "WEST",
+]);
 
 export function stripInquiryAddress(raw: string): string {
-  return raw.replace(ADDR_TOKEN_RE, "").trim();
+  const tokens = raw.split(/\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!/^\d{1,6}$/.test(tokens[i]!)) continue;
+
+    let hasSuffix = false;
+    for (let j = i + 1; j < tokens.length; j++) {
+      if (ADDR_SUFFIXES.has(tokens[j]!.toUpperCase())) { hasSuffix = true; break; }
+    }
+
+    const nextUp = (tokens[i + 1] ?? "").toUpperCase();
+    if (hasSuffix || ADDR_DIRECTIONALS.has(nextUp)) {
+      const result = tokens.slice(0, i).join(" ").trim();
+      if (result) return result;
+    }
+  }
+
+  const poBox = raw.match(/\s+PO\s+BOX\s+\d+/i);
+  if (poBox) return raw.slice(0, poBox.index).trim();
+
+  const suite = raw.match(/\s+(?:SUITE|STE)[\s.]+\S+/i);
+  if (suite) return raw.slice(0, suite.index).trim();
+
+  const sz = raw.match(/[,\s]\s*[A-Z]{2}\s+\d{5}/);
+  if (sz) return raw.slice(0, sz.index).trim();
+
+  return raw.trim();
 }
 
 function extractInquiries(lines: string[], report: CreditReport): void {

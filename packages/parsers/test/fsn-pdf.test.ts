@@ -1284,6 +1284,20 @@ for (const input of addrKeepCases) {
   assert(result === input, `keep "${input}" intact (got "${result}")`);
 }
 
+// ── ADDR_TOKEN_RE: full-word suffixes and truncated words ─────────
+
+console.log("\nADDR_TOKEN_RE (full-word suffixes, truncated words, directionals):");
+const addrFullWordCases: [string, string][] = [
+  ["ALLY FINANCIAL 500 WOODWARD AVENUE", "ALLY FINANCIAL"],
+  ["AMERICAN CREDIT ACCE 961 EAST MAIN STREET", "AMERICAN CREDIT ACCE"],
+  ["ALLY FINANCIAL 200 RENAISSANCE CTR", "ALLY FINANCIAL"],
+  ["DRB/CLARITYP 132 WEST 31ST STRE 11TH FLOOR", "DRB/CLARITYP"],
+];
+for (const [input, expected] of addrFullWordCases) {
+  const result = stripInquiryAddress(input);
+  assert(result === expected, `strip "${input}" → "${expected}" (got "${result}")`);
+}
+
 // ── Summary ─────────────────────────────────────────────────────
 
 console.log(`\n${"=".repeat(50)}`);
