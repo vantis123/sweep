@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "start": "npm run start --workspace=@sweep/dashboard",
+    "demo": "npm run start --workspace=@sweep/dashboard",
     "dashboard": "npm run start --workspace=@sweep/dashboard",
     "mcp": "npm run start --workspace=@sweep/mcp-server",
     "postinstall": "playwright install chromium",

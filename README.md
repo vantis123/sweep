@@ -4,7 +4,7 @@
 
 **AI-powered dispute letter generator for credit repair.**
 
-Download this repo into any AI model. It reads your credit report, identifies every negative item, and generates three ready-to-mail Affidavit of Truth dispute letters — one per bureau — with FCRA §605B statute and breach documentation enclosed.
+Download this repo into any AI model. It reads your credit report, identifies every negative item, and generates three ready-to-mail dispute letters — one per bureau — with FCRA legal citations and supporting documentation enclosed.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -16,9 +16,9 @@ Download this repo into any AI model. It reads your credit report, identifies ev
 
 Sweep turns a credit report into dispute letters in three steps:
 
-1. **Pull** — logs into MyFreeScoreNow, SmartCredit, or IdentityIQ and captures the full 3-bureau report.
+1. **Pull** — logs into SmartCredit or IdentityIQ and captures the full 3-bureau report.
 2. **Parse** — extracts every account with per-bureau data, auto-flags negatives (charge-offs, collections, late payments, public records).
-3. **Generate** — produces three Affidavit of Truth PDFs (Experian, Equifax, TransUnion), each bundled with the FCRA §605B statute and a breach screenshot. Print, sign, mail certified.
+3. **Generate** — produces three dispute letter PDFs (Experian, Equifax, TransUnion), each with FCRA legal citations and supporting documentation. Print, sign, mail certified.
 
 ---
 
@@ -65,6 +65,8 @@ cd sweep && npm install && npm start
 
 Browser opens to `http://localhost:7879`. Enter your credit monitoring credentials, pull the report, review flagged items, and generate letters with one click.
 
+**Try it first:** Click **"Try with sample report"** on the dashboard to see the full workflow with a synthetic credit report. No credentials needed.
+
 > **Mac:** double-click `Run Sweep.command` after cloning — handles install + start.
 >
 > **Windows:** double-click `Run Sweep.bat` — same one-click experience.
@@ -92,9 +94,9 @@ The MCP server includes detailed instructions that guide any AI model through th
 
 Each PDF contains:
 
-1. **Affidavit of Truth** — addressed to the bureau, listing every disputed item with your chosen reason, ready for your signature.
-2. **FCRA §605B statute** — the federal law requiring bureaus to block fraudulent items within 4 business days.
-3. **Breach documentation** — enclosure proving the data breach that exposed your information.
+1. **Dispute letter** — addressed to the bureau, listing every disputed item with your chosen reason, ready for your signature.
+2. **FCRA legal citations** — the federal statutes requiring bureaus to investigate and correct inaccurate information.
+3. **Supporting documentation** — enclosures proving your identity and the basis for your dispute.
 
 ---
 
@@ -114,9 +116,9 @@ Send certified mail with return receipt. Keep the green card.
 
 | Platform | Pull method | Parser |
 |---|---|---|
-| MyFreeScoreNow (MFSN) | Playwright browser automation | Positioned PDF parser (x-coordinate bureau attribution) |
 | SmartCredit | Playwright browser automation | HTML parser with 3-bureau layout detection |
 | IdentityIQ (IIQ) | Playwright browser automation | HTML + PDF parser with section-boundary guards |
+| MyFreeScoreNow (MFSN) | Manual (import your report file) | Positioned PDF parser (x-coordinate bureau attribution) |
 
 ---
 
@@ -135,7 +137,7 @@ sweep/
 │   └── mcp-server/      # MCP stdio server (4 tools)
 ├── packages/
 │   ├── parsers/         # MFSN, SmartCredit, IIQ report parsers
-│   ├── letter-engine/   # Affidavit template + FCRA language + rendering
+│   ├── letter-engine/   # Dispute letter template + FCRA language + rendering
 │   ├── playwright-flows/ # Browser automation for report capture
 │   └── pdf-renderer/    # HTML → PDF via Playwright
 └── letters/             # Generated dispute letters land here
@@ -147,7 +149,7 @@ sweep/
 
 | Requirement | Details |
 |---|---|
-| Node.js | v18+ (uses ESM, native fetch) |
+| Node.js | v20+ (uses ESM, native fetch) |
 | Platform | macOS, Linux, or WSL |
 | Browser | Chromium (installed automatically by Playwright) |
 | AI model | Any MCP client, or use the dashboard without one |

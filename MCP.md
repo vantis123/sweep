@@ -9,8 +9,9 @@ tools you can call from Claude Code, Cursor, or any other MCP client.
 | Tool | What it does |
 |---|---|
 | `sweep_pull_iiq_report` | Logs into IIQ in a headed browser, navigates to `/CreditReport.aspx`, clicks "Print this page", renders the page as a vector PDF. Returns the PDF path. |
+| `sweep_pull_smartcredit_report` | Logs into SmartCredit in a headed browser, navigates to the 3-bureau report, captures and parses the full report. Returns structured data with scores, accounts, and personal info. |
 | `sweep_extract_accounts` | Reads the rendered PDF, returns every account with per-bureau fields + payment-history late marks. Pre-computed dispute targets per bureau (after applying chargeoff/collection/late/derogatory/cross-bureau-propagation rules + deferment skip). |
-| `sweep_generate_letters` | Takes client personal info + per-bureau dispute selections, writes 3 PDF dispute letters into `letters/<client-slug>/`. Also drops the breach screenshot and a copy of the credit-report PDF into the same folder. |
+| `sweep_generate_letters` | Takes client personal info + per-bureau dispute selections, writes 3 PDF dispute letters into `letters/<client-slug>/`. |
 
 ## Quick start (Claude Code)
 
@@ -29,7 +30,7 @@ Add an entry to `~/.claude/mcp.json`:
 
 Replace `/absolute/path/to/sweep` with where you cloned the repo.
 
-Restart Claude Code. The three tools above will show up under the `sweep`
+Restart Claude Code. The four tools above will show up under the `sweep`
 namespace. Just ask the agent to pull a credit report and generate dispute
 letters — it knows the workflow from the server's instructions block.
 
