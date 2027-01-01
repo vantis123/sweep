@@ -49,6 +49,7 @@ import {
   type BureauAccountDetail,
   type BureauSummary,
   type CreditReport,
+  type Inquiry,
 } from "./types.ts";
 import { parseDollar } from "./shared.ts";
 
@@ -98,6 +99,7 @@ export function parseFSNPDF(text: string): CreditReport {
   extractAccountTypeSummary(lines, report);
   extractAccounts(lines, report);
   extractCollectionsSection(lines, report);
+  extractInquiries(lines, report);
 
   if (!report.scores.equifax) report.warnings.push("Missing equifax score");
   if (!report.scores.experian) report.warnings.push("Missing experian score");
@@ -111,7 +113,7 @@ export function parseFSNPDF(text: string): CreditReport {
 function extractReportDate(lines: string[]): string | null {
   for (const raw of lines.slice(0, 30)) {
     const line = raw.trim();
-    // "Jeffrey Mendez | May 08, 2026"
+    // "Client Name | May 08, 2026"
     const m = line.match(/\|\s*([A-Z][a-z]+\s+\d{1,2},\s*\d{4})\s*$/);
     if (m && m[1]) return m[1].trim();
   }
@@ -275,12 +277,12 @@ function extractAccountTypeSummary(lines: string[], report: CreditReport): void 
 //
 // Section 11 entries are inherently negative regardless of status text.
 
-const HEADER_RE = /^(\d+)\.(\d+)\s+(.+?)\s+\(([A-Z][A-Z0-9 \-\/]*?)\)\s*$/;
+// Status in parens is optional — many OPEN accounts omit it.
+const HEADER_RE = /^(\d+)\.(\d+)\s+(.+?)(?:\s+\(([A-Z][A-Z0-9 \-\/]*?)\))?\s*$/;
+// TOC lines end with a bare page number; reject those.
+const TOC_TAIL_RE = /\s+\d{1,3}$/;
 
 function extractAccounts(lines: string[], report: CreditReport): void {
-  // Find all account headers — keep just the LATEST occurrence of each
-  // "<section>.<idx>" since the TOC duplicates them. The detail block lives
-  // at the second occurrence (or later, when followed by per-bureau columns).
   type AccountHeader = {
     line: number;
     section: number;
@@ -290,14 +292,17 @@ function extractAccounts(lines: string[], report: CreditReport): void {
   };
   const headers: AccountHeader[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const m = (lines[i] ?? "").trim().match(HEADER_RE);
+    const raw = (lines[i] ?? "").trim();
+    // Skip TOC entries — they have a trailing page number and no status parens
+    if (!raw.includes("(") && TOC_TAIL_RE.test(raw)) continue;
+    const m = raw.match(HEADER_RE);
     if (!m) continue;
     headers.push({
       line: i,
       section: parseInt(m[1]!, 10),
       idx: parseInt(m[2]!, 10),
       creditor: m[3]!.trim(),
-      statusToken: m[4]!.trim(),
+      statusToken: (m[4] ?? "OPEN").trim(),
     });
   }
 
@@ -549,4 +554,66 @@ function pickCategory(
   if (upper === "CLOSED") return "closed";
   if (upper === "OPEN") return "current";
   return "unknown";
+}
+
+// ── Inquiry extraction ──────────────────────────────────────────
+
+const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
+const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
+
+function extractInquiries(lines: string[], report: CreditReport): void {
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*9\.\s*Inquiries\s*$/.test(lines[i] ?? "")) {
+      start = i + 1;
+      break;
+    }
+  }
+  if (start < 0) return;
+
+  let end = lines.length;
+  for (let i = start; i < lines.length; i++) {
+    if (/^\s*10\./.test(lines[i] ?? "") || /^\s*11\./.test(lines[i] ?? "")) {
+      end = i;
+      break;
+    }
+  }
+
+  let inHard = false;
+  let currentBureau: Bureau | null = null;
+
+  for (let i = start; i < end; i++) {
+    const line = (lines[i] ?? "").trim();
+    if (!line) continue;
+
+    if (/^Hard\s+Inquiries$/i.test(line)) {
+      inHard = true;
+      continue;
+    }
+    if (/^Soft\s+Inquiries$/i.test(line)) {
+      inHard = false;
+      continue;
+    }
+
+    const bureauMatch = line.match(BUREAU_NAME_RE);
+    if (bureauMatch) {
+      currentBureau = bureauMatch[1]!.toLowerCase() as Bureau;
+      continue;
+    }
+
+    if (/^Date\s+Company\s+Address$/i.test(line)) continue;
+
+    if (inHard && currentBureau) {
+      const dateMatch = line.match(DATE_RE);
+      if (dateMatch) {
+        const company = dateMatch[2]!.split(/\s{2,}/)[0]?.trim() || dateMatch[2]!.trim();
+        report.inquiries.push({
+          bureau: currentBureau,
+          creditor: company,
+          date: dateMatch[1]!,
+          type: "hard",
+        });
+      }
+    }
+  }
 }
