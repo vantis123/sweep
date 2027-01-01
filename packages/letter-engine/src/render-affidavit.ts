@@ -51,34 +51,13 @@ export interface AffidavitInput {
   sharedReason?: string;
 }
 
-export interface ReasonGroup {
-  reason: string;
-  items: AffidavitItem[];
-}
-
 export async function renderAffidavitHtml(input: AffidavitInput): Promise<string> {
   const tpl = await loadTemplate();
-
-  const reasonGroups: ReasonGroup[] = [];
-  for (const item of input.items) {
-    const reason = item.reasonText ?? "";
-    let group = reasonGroups.find((g) => g.reason === reason);
-    if (!group) {
-      group = { reason, items: [] };
-      reasonGroups.push(group);
-    }
-    group.items.push(item);
-  }
-
   const sharedReason =
-    reasonGroups.length === 1
-      ? reasonGroups[0].reason
-      : input.sharedReason ??
-        input.items.find((i) => i.reasonText)?.reasonText ??
-        "";
-
-  const hasMultipleReasons = reasonGroups.length > 1;
-  return tpl({ ...input, sharedReason, reasonGroups, hasMultipleReasons });
+    input.sharedReason ??
+    input.items.find((i) => i.reasonText)?.reasonText ??
+    "";
+  return tpl({ ...input, sharedReason });
 }
 
 export type { Bureau };

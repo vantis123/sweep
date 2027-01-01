@@ -24,7 +24,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, normalizeReportName, titleCaseClientName, type PositionedItem } from "@sweep/parsers";
+import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, type PositionedItem } from "@sweep/parsers";
 import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
@@ -45,26 +45,6 @@ const FCRA_605B_PATH = resolve(TEMPLATES_DIR, "fcra-605b.pdf");
 const BREACH_IMAGE_PATH = resolve(TEMPLATES_DIR, "breach-screenshot.png");
 const LETTERS_DIR = resolve(REPO_ROOT, "letters");
 const SANDBOX_DIR = resolve(homedir(), ".sweep", "sandbox");
-
-const MONTH_MAP: Record<string, string> = {
-  January: "01", February: "02", March: "03", April: "04", May: "05",
-  June: "06", July: "07", August: "08", September: "09", October: "10",
-  November: "11", December: "12", Jan: "01", Feb: "02", Mar: "03",
-  Apr: "04", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10",
-  Nov: "11", Dec: "12",
-};
-
-function formatDOB(raw: string): string {
-  if (!raw || /^-+$/.test(raw)) return "";
-  const full = raw.match(/^([A-Z][a-z]{2,8})\s+(\d{1,2}),?\s*(\d{4})$/);
-  if (full) {
-    const mm = MONTH_MAP[full[1]!] ?? "01";
-    return `${mm}/${full[2]!.padStart(2, "0")}/${full[3]!}`;
-  }
-  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw)) return raw;
-  if (/^\d{4}$/.test(raw)) return raw;
-  return raw;
-}
 
 function step(num: number, label: string) {
   console.log(`\n  ── ${num.toString().padStart(2, "0")}  ${label}`);
@@ -211,55 +191,27 @@ async function main() {
   }
 
   step(5, "Build affidavit inputs (group by bureau)");
-  function reasonForItem(d: { kind: string; category: string }): string {
-    if (d.kind === "inquiry") return "unauthorized-inquiry";
-    if (d.kind === "public-record") return "public-record-not-mine";
-    const cat = d.category.toLowerCase();
-    if (cat.includes("collection")) return "collection-never-validated";
-    if (cat.includes("chargeoff") || cat.includes("charge-off")) return "chargeoff-not-mine";
-    if (cat.includes("late") || cat.includes("30") || cat.includes("60") || cat.includes("90") || cat.includes("120") || cat.includes("150")) return "inaccurate-payment-history";
-    return "not-mine";
-  }
-  const itemSelections: ItemSelection[] = disputables.map((d) => ({
+  // Round-robin reasons for the sake of seeing template variety in this run.
+  const itemSelections: ItemSelection[] = disputables.map((d, i) => ({
     id: d.id,
     bureau: d.bureau,
     creditor: d.creditor,
     detail: d.detail,
-    reasonId: reasonForItem(d),
+    reasonId: ACCOUNT_DISPUTE_REASONS[i % ACCOUNT_DISPUTE_REASONS.length].id,
   }));
-  function piReasonForField(field: string): string {
-    switch (field) {
-      case "currentAddress": case "previousAddress": return "address-never-lived";
-      case "name": return "not-my-name";
-      case "employer": return "not-my-employer";
-      case "birthYear": return "wrong-dob";
-      case "phone": return "wrong-phone";
-      default: return "address-never-lived";
-    }
-  }
   const piSelections: PersonalInfoSelection[] = piCandidates
     .filter((c) => c.field === "currentAddress" || c.field === "previousAddress")
-    .map((c) => ({
+    .map((c, i) => ({
       id: c.id,
       bureau: c.bureau,
       fieldLabel: c.field === "currentAddress" ? "Current address" : "Previous address",
       value: c.value,
-      reasonId: piReasonForField(c.field),
+      reasonId: PERSONAL_INFO_DISPUTE_REASONS[i % PERSONAL_INFO_DISPUTE_REASONS.length].id,
     }));
 
   const piName = report.personalInfo.name;
-  const isDashName = (s?: string) => !s || /^[\u2014\u2013\-]+$/.test(s.trim()) || s.trim().length <= 2;
-  const hasClientInput = clientName !== "Test Client" && clientName.trim().length > 0;
-  let firstName: string;
-  if (hasClientInput) {
-    firstName = titleCaseClientName(clientName);
-  } else {
-    const reportName = [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n)) ?? "";
-    firstName = reportName ? titleCaseClientName(reportName) : "Test Client";
-    if (reportName && platform === "fsn") {
-      console.log(`     ⚠ No CLIENT name given — using report name as-is (MFSN name order may be wrong). Set CLIENT="First Last" for reliable letters.`);
-    }
-  }
+  const firstName =
+    (piName?.experian ?? piName?.equifax ?? piName?.transunion ?? clientName);
   const piAddr = report.personalInfo.currentAddress;
   const firstAddr = (piAddr?.experian ?? piAddr?.equifax ?? piAddr?.transunion ?? "").trim();
   let address = firstAddr;
@@ -276,8 +228,7 @@ async function main() {
     }
   }
   const ssn4 = report.personalInfo.ssnLast4;
-  const rawSsn = ssn4?.experian ?? ssn4?.equifax ?? ssn4?.transunion ?? "";
-  const ssnLast4 = rawSsn.match(/\d{4}$/)?.[0] ?? rawSsn;
+  const ssnLast4 = ssn4?.experian ?? ssn4?.equifax ?? ssn4?.transunion ?? "";
   const birthYear =
     report.personalInfo.birthYear?.experian ??
     report.personalInfo.birthYear?.equifax ??
@@ -288,7 +239,7 @@ async function main() {
     fullName: firstName,
     address,
     cityStateZip,
-    dob: formatDOB(birthYear),
+    dob: birthYear ? `01/01/${birthYear}` : "",
     ssnLast4,
   };
   console.log(`     client info auto-derived from report:`);
@@ -298,31 +249,11 @@ async function main() {
   console.log(`        dob:           ${client.dob}`);
   console.log(`        ssnLast4:      ${client.ssnLast4}`);
 
-  function splitAddr(fullAddr: string): { address: string; cityStateZip: string } {
-    const s = fullAddr.trim();
-    if (!s) return { address: "", cityStateZip: "" };
-    const lc = s.lastIndexOf(",");
-    if (lc > -1) {
-      const slc = s.lastIndexOf(",", lc - 1);
-      if (slc > -1) return { address: s.slice(0, slc).trim(), cityStateZip: s.slice(slc + 1).trim() };
-      return { address: s.slice(0, lc).trim(), cityStateZip: s.slice(lc + 1).trim() };
-    }
-    return { address: s, cityStateZip: "" };
-  }
-
-  const perBureauClient: Partial<Record<string, typeof client>> = {};
-  for (const bureau of ["experian", "equifax", "transunion"] as const) {
-    const bAddr = piAddr?.[bureau]?.trim() ?? "";
-    const addrParts = bAddr ? splitAddr(bAddr) : { address, cityStateZip };
-    perBureauClient[bureau] = { ...client, fullName: firstName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
-  }
-
   const perBureau = buildAffidavitInputs({
     report,
     client,
     itemSelections,
     personalInfoSelections: piSelections,
-    perBureauClient: perBureauClient as any,
   });
   console.log(`     letters built: ${perBureau.length}  ·  bureaus:`, perBureau.map((p) => p.bureau).join(", "));
 

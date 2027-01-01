@@ -46,13 +46,6 @@
     margin: 10pt 0 14pt 0;
     text-align: justify;
   }
-  .reason-group {
-    margin: 0 0 14pt 0;
-  }
-  .reason-group-text {
-    margin: 6pt 0 10pt 0;
-    text-align: justify;
-  }
   .pi-section { margin-top: 12pt; }
   .pi-list { padding-left: 18pt; margin: 6pt 0 14pt 0; }
   .pi-list li { margin-bottom: 6pt; }
@@ -71,9 +64,6 @@
   .enclosed li { margin-bottom: 4pt; }
   .closing { margin: 12pt 0; text-align: justify; }
   .longform { margin: 12pt 0; text-align: justify; }
-  .closing-and-signature {
-    page-break-inside: avoid;
-  }
   .sign-off { margin-top: 28pt; }
   .signature-line {
     margin-top: 36pt;
@@ -93,7 +83,7 @@
   <div>{{client.address}}</div>
   <div>{{client.cityStateZip}}</div>
   <div>DOB: {{client.dob}}</div>
-  {{#if client.ssnLast4}}<div>SSN: XXX-XX-{{client.ssnLast4}}</div>{{/if}}
+  <div>SSN: XXX-XX-{{client.ssnLast4}}</div>
 </div>
 
 <div class="date">{{date}}</div>
@@ -119,21 +109,6 @@
 
 {{#if items.length}}
 <div><strong>The following items appearing on my file with {{bureau.displayName}} are disputed:</strong></div>
-{{#if hasMultipleReasons}}
-{{#each reasonGroups}}
-<div class="reason-group">
-<ul class="items">
-{{#each this.items}}
-  <li class="item">
-    <div class="item-creditor">{{this.creditor}}</div>
-    <div class="item-detail">{{this.detail}}</div>
-  </li>
-{{/each}}
-</ul>
-<div class="reason-group-text">{{this.reason}}</div>
-</div>
-{{/each}}
-{{else}}
 <ul class="items">
 {{#each items}}
   <li class="item">
@@ -143,7 +118,6 @@
 {{/each}}
 </ul>
 <div class="shared-reason">{{sharedReason}}</div>
-{{/if}}
 {{/if}}
 
 {{#if personalInfoItems.length}}
@@ -171,7 +145,6 @@
   </ul>
 </div>
 
-<div class="closing-and-signature">
 <div class="closing">
   I appreciate your prompt attention to this matter, and await your reply.
 </div>
@@ -183,7 +156,6 @@
 <div class="sign-off">Sincerely,</div>
 <div class="signature-line"></div>
 <div class="signature-name">{{client.fullName}}</div>
-</div>
 
 </body>
 </html>
