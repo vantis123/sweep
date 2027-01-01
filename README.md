@@ -12,6 +12,18 @@ Download this repo into any AI model. It reads your credit report, identifies ev
 
 ---
 
+## Quick start — get your credit report
+
+Sweep reads your real 3-bureau credit report. If you don't have a credit monitoring account yet:
+
+→ **[Get your 3-bureau report for $1](https://app.myfreescorenow.com/enroll/C01B5894)**
+
+*$1 for the 7-day trial, then $40.95/mo. Cancel anytime by phone.*
+
+Already have MyFreeScoreNow, IdentityIQ, SmartCredit, or FreezeCard? You're set.
+
+---
+
 ## What it does
 
 Sweep turns a credit report into dispute letters in three steps:
@@ -65,7 +77,7 @@ cd sweep && npm install && npm start
 
 Browser opens to `http://localhost:7879`. Enter your credit monitoring credentials, pull the report, review flagged items, and generate letters with one click.
 
-**Try it first:** Click **"Try with sample report"** on the dashboard to see the full workflow with a synthetic credit report. No credentials needed.
+**Testing:** Click **"Try with sample report"** on the dashboard to verify the workflow with a synthetic credit report.
 
 > **Mac:** double-click `Run Sweep.command` after cloning — handles install + start.
 >
