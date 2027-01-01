@@ -557,19 +557,6 @@ function pickCategory(
 }
 
 // ── Inquiry extraction ──────────────────────────────────────────
-//
-// Section 9 layout:
-//   9. Inquiries
-//   <narrative>
-//   Hard Inquiries
-//   <narrative>
-//   Experian        ← bureau header
-//   TransUnion      ← bureau header
-//   Soft Inquiries  ← end of hard section
-//   ...
-//   Date Company Address  ← per-bureau table header
-//   May 06, 2024 ONEMAIN PO BOX 1010 ...
-//
 
 const DATE_RE = /^([A-Z][a-z]{2}\s+\d{1,2},\s*\d{4})\s+(.+)$/;
 const BUREAU_NAME_RE = /^(Equifax|Experian|TransUnion)\s*$/i;
@@ -614,7 +601,6 @@ function extractInquiries(lines: string[], report: CreditReport): void {
       continue;
     }
 
-    // Skip table header
     if (/^Date\s+Company\s+Address$/i.test(line)) continue;
 
     if (inHard && currentBureau) {

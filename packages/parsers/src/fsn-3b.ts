@@ -158,7 +158,7 @@ export function parseFSN3B(html: string): CreditReport {
     //   status-3  badge "90"   = 90 days late
     //   status-4  badge "120"  = 120 days late
     //   status-5+ badge "150+" = 150+ days late
-    // Any month >= status-1 = historical delinquency. The dispute rules include
+    // Any month >= status-1 = historical delinquency. The dispute engine flags
     // these even when current paymentStatus shows "Current".
     const historyByBureau: Record<Bureau, number> = {
       transunion: 0,
@@ -221,8 +221,8 @@ export function parseFSN3B(html: string): CreditReport {
     const rolled = rollupCategory(categories);
 
     // Cross-bureau propagation: if any bureau on this account is negative,
-    // mark all other bureaus where the account exists as negative too. The dispute
-    // rules target every bureau the account is reporting on, not just the ones
+    // mark all other bureaus where the account exists as negative too. Sweep
+    // disputes on every bureau the account is reporting on, not just the ones
     // that happen to currently show lateness.
     if (isNegative) {
       // Pick the worst negative category seen on any bureau as the propagated

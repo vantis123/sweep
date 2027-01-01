@@ -108,7 +108,8 @@ function normalizeCreditorPrefix(name: string): string {
 }
 
 /**
- * Auto-dispute rule:
+ * Auto-dispute rule. Mirrors the manual selection criteria from
+ * a typical Round 1 dispute file:
  *   - Chargeoffs / foreclosures / repos / bankruptcies → flag, EXCEPT skip
  *     a chargeoff lacking "(Original Creditor: …)" if another chargeoff
  *     entry exists that DOES have the tag and shares the same creditor-name

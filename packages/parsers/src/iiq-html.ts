@@ -47,7 +47,7 @@ function detectSelfReported(creditor: string, d: Record<string, string>): boolea
 
 /**
  * Surface every negative the bureau is reporting. The dispute-selection step
- * decides which to actually dispute (the dispute rules include Late/Open items
+ * decides which to actually dispute (the dispute engine flags Late/Open items
  * too, even though they're "open" — the parser shouldn't pre-filter them out).
  *
  * Categories: chargeoff | collection | foreclosure | repossession | bankruptcy

@@ -345,7 +345,7 @@ export interface IIQPdfDispute {
 
 /**
  * Apply the dispute-selection rules:
- *   - Skip deferments (deferments are not disputed)
+ *   - Skip deferments (student loans in payment deferral are excluded)
  *   - Flag negative via Account Type / Account Status / Payment Status / Comments
  *   - Flag negative via any payment-history late (30/60/90/120/150/180)
  *   - Cross-bureau propagation: if any bureau is negative, propagate to all
