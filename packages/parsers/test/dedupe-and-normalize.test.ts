@@ -141,7 +141,7 @@ console.log("\n── MFSN name reorder (LAST MIDDLE FIRST → First Middle Last
   assert(normalizeReportName("HARVEY D GERALD", "fsn") === "Gerald D Harvey", `HARVEY D GERALD → Gerald D Harvey (got ${normalizeReportName("HARVEY D GERALD", "fsn")})`);
   assert(normalizeReportName("DE LA CRUZ MARIA", "fsn") === "Maria De La Cruz", `DE LA CRUZ MARIA → Maria De La Cruz (got ${normalizeReportName("DE LA CRUZ MARIA", "fsn")})`);
   assert(normalizeReportName("SMITH JOHN JR", "fsn") === "John Smith Jr", `SMITH JOHN JR → John Smith Jr (got ${normalizeReportName("SMITH JOHN JR", "fsn")})`);
-  assert(normalizeReportName("THAKUR AISHWARYA", "fsn") === "Aishwarya Thakur", `THAKUR AISHWARYA → Aishwarya Thakur (got ${normalizeReportName("THAKUR AISHWARYA", "fsn")})`);
+  assert(normalizeReportName("PATEL NEHA", "fsn") === "Neha Patel", `PATEL NEHA → Neha Patel (got ${normalizeReportName("PATEL NEHA", "fsn")})`);
   assert(normalizeReportName("JOHNSON A MICHAEL SR", "fsn") === "Michael A Johnson Sr", `JOHNSON A MICHAEL SR → Michael A Johnson Sr (got ${normalizeReportName("JOHNSON A MICHAEL SR", "fsn")})`);
   assert(normalizeReportName("VAN DER BERG ANNA", "fsn") === "Anna Van Der Berg", `VAN DER BERG ANNA → Anna Van Der Berg (got ${normalizeReportName("VAN DER BERG ANNA", "fsn")})`);
 }
@@ -303,7 +303,7 @@ console.log("\n── titleCaseClientName (preserves hyphens + apostrophes) ─�
   assert(titleCaseClientName("GARCIA-LOPEZ") === "Garcia-Lopez", `GARCIA-LOPEZ → Garcia-Lopez (got ${titleCaseClientName("GARCIA-LOPEZ")})`);
   assert(titleCaseClientName("O'BRIEN MARY") === "O'Brien Mary", `O'BRIEN MARY → O'Brien Mary (got ${titleCaseClientName("O'BRIEN MARY")})`);
   assert(titleCaseClientName("john smith") === "John Smith", `john smith → John Smith`);
-  assert(titleCaseClientName("AISHWARYA THAKUR") === "Aishwarya Thakur", `AISHWARYA THAKUR → Aishwarya Thakur (got ${titleCaseClientName("AISHWARYA THAKUR")})`);
+  assert(titleCaseClientName("NEHA PATEL") === "Neha Patel", `NEHA PATEL → Neha Patel (got ${titleCaseClientName("NEHA PATEL")})`);
   assert(titleCaseClientName("SMITH JR JOHN") === "Smith Jr John", `SMITH JR JOHN stays as-is (got ${titleCaseClientName("SMITH JR JOHN")})`);
   assert(titleCaseClientName("GARCIA LOPEZ MARIA") === "Garcia Lopez Maria", `GARCIA LOPEZ MARIA stays as-is (got ${titleCaseClientName("GARCIA LOPEZ MARIA")})`);
   assert(titleCaseClientName("  EXTRA   SPACES  ") === "Extra Spaces", `extra spaces collapsed`);
