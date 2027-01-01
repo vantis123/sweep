@@ -170,7 +170,7 @@ function parseSummaryStats(lines: string[], report: CreditReport): void {
         for (let j = i + 1; j < trimmed.length && values.length < 3; j++) {
           const val = trimmed[j] ?? "";
           if (!val) continue;
-          if (allLabels.has(val) || /^Account History$/i.test(val)) break;
+          if (allLabels.has(val) || /^Account History(\s+\d+)?$/i.test(val)) break;
           const bureau = BUREAU_ORDER[values.length];
           if (!bureau) break;
           const n = isDollar ? parseDollar(val) : parseInt(val.replace(/[^\d]/g, ""), 10);
@@ -255,7 +255,7 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
       if (!val) continue;
       if (isPILabel(val)) break;
       if (isBureauHeader(val)) break;
-      if (/^Account History$/i.test(val)) break;
+      if (/^Account History(\s+\d+)?$/i.test(val)) break;
       values.push(val);
     }
     return values;
@@ -283,7 +283,7 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
 
   for (let i = start; i < end; i++) {
     const line = trimmed[i]!;
-    if (/^Account History$/i.test(line)) break;
+    if (/^Account History(\s+\d+)?$/i.test(line)) break;
     if (isBureauHeader(line)) continue;
 
     for (const [re, field] of fieldMap) {
@@ -347,10 +347,25 @@ function parsePersonalInfo(lines: string[], report: CreditReport): void {
 
 function parseAccountHistory(lines: string[], report: CreditReport): void {
   let startIdx = -1;
+  let headerCount: number | null = null;
   for (let i = 0; i < lines.length; i++) {
-    if (/^Account History$/i.test((lines[i] ?? "").trim())) startIdx = i;
+    const trimLine = (lines[i] ?? "").trim();
+    const m = trimLine.match(/^Account History(?:\s+(\d+))?$/i);
+    if (m) {
+      startIdx = i;
+      if (m[1]) headerCount = parseInt(m[1], 10);
+    }
   }
   if (startIdx === -1) return;
+
+  if (headerCount === null) {
+    for (let i = startIdx + 1; i < lines.length; i++) {
+      const v = (lines[i] ?? "").trim();
+      if (!v) continue;
+      if (/^\d+$/.test(v)) { headerCount = parseInt(v, 10); break; }
+      break;
+    }
+  }
 
   let inquiryIdx = -1;
   for (let i = startIdx + 1; i < lines.length; i++) {
@@ -379,7 +394,7 @@ function parseAccountHistory(lines: string[], report: CreditReport): void {
       const line = trimmed[j] ?? "";
       if (!line) continue;
       if (ACCOUNT_DETAIL_LABELS.has(line)) continue;
-      if (/^(Account History|Inquiries|Summary|Credit Report Date)/i.test(line)) continue;
+      if (/^(Account History(\s+\d+)?|Inquiries|Summary|Credit Report Date)/i.test(line)) continue;
       if (isBureauHeader(line)) continue;
       if (/^(Recently|Newly)\s+Added$/i.test(line)) continue;
       if (/\d+%\s*utilization/i.test(line)) continue;
@@ -501,22 +516,28 @@ function parseAccountHistory(lines: string[], report: CreditReport): void {
     });
   }
 
-  dedupeAccounts(report);
+  dedupeByBlockIndex(report, accountNumIndices);
+
+  if (headerCount !== null && report.accounts.length !== headerCount) {
+    report.warnings.push(
+      `Account History header says ${headerCount} but parsed ${report.accounts.length}`,
+    );
+  }
 }
 
-function dedupeAccounts(report: CreditReport): void {
-  const seen = new Set<string>();
-  report.accounts = report.accounts.filter((acct) => {
-    const keys: string[] = [];
-    for (const bureau of BUREAU_ORDER) {
-      const d = acct.bureaus[bureau];
-      if (d) keys.push(`${bureau}:${acct.creditor}:${d.accountNumber ?? ""}:${d.dateOpened ?? ""}:${d.balance ?? ""}:${d.accountStatus ?? ""}`);
-    }
-    const key = keys.sort().join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+function dedupeByBlockIndex(report: CreditReport, blockStarts: number[]): void {
+  // Only remove true double-reads: identical block start indices (same source
+  // block parsed twice). Identical-looking tradelines from different blocks are
+  // real accounts and must be kept.
+  const seen = new Set<number>();
+  const kept: Account[] = [];
+  for (let i = 0; i < report.accounts.length; i++) {
+    const blockIdx = blockStarts[i] ?? -1;
+    if (blockIdx >= 0 && seen.has(blockIdx)) continue;
+    if (blockIdx >= 0) seen.add(blockIdx);
+    kept.push(report.accounts[i]!);
+  }
+  report.accounts = kept;
 }
 
 function normalizeAccountType(raw: string | undefined): string | undefined {

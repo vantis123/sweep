@@ -217,6 +217,21 @@ function titleCase(word: string): string {
 }
 
 /**
+ * Title-case a client-supplied name, preserving hyphens and apostrophes.
+ * "GARCIA-LOPEZ" → "Garcia-Lopez", "O'BRIEN" → "O'Brien", "MARY JANE" → "Mary Jane".
+ */
+export function titleCaseClientName(raw: string): string {
+  if (!raw) return raw;
+  return raw.trim().split(/\s+/).map(word =>
+    word.split("-").map(seg =>
+      seg.split("'").map(part =>
+        part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()
+      ).join("'")
+    ).join("-")
+  ).join(" ");
+}
+
+/**
  * Compare two name strings, treating a spelled-out middle name and its initial
  * (or a missing middle) as equivalent. Used to decide whether a name from a
  * report's personal-info section matches the header name.

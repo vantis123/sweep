@@ -46,6 +46,13 @@
     margin: 10pt 0 14pt 0;
     text-align: justify;
   }
+  .reason-group {
+    margin: 0 0 14pt 0;
+  }
+  .reason-group-text {
+    margin: 6pt 0 10pt 0;
+    text-align: justify;
+  }
   .pi-section { margin-top: 12pt; }
   .pi-list { padding-left: 18pt; margin: 6pt 0 14pt 0; }
   .pi-list li { margin-bottom: 6pt; }
@@ -109,6 +116,21 @@
 
 {{#if items.length}}
 <div><strong>The following items appearing on my file with {{bureau.displayName}} are disputed:</strong></div>
+{{#if hasMultipleReasons}}
+{{#each reasonGroups}}
+<div class="reason-group">
+<ul class="items">
+{{#each this.items}}
+  <li class="item">
+    <div class="item-creditor">{{this.creditor}}</div>
+    <div class="item-detail">{{this.detail}}</div>
+  </li>
+{{/each}}
+</ul>
+<div class="reason-group-text">{{this.reason}}</div>
+</div>
+{{/each}}
+{{else}}
 <ul class="items">
 {{#each items}}
   <li class="item">
@@ -118,6 +140,7 @@
 {{/each}}
 </ul>
 <div class="shared-reason">{{sharedReason}}</div>
+{{/if}}
 {{/if}}
 
 {{#if personalInfoItems.length}}

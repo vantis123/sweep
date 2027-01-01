@@ -299,7 +299,9 @@ async function main() {
   // Pull a usable client name + address from personalInfo
   const piName = report.personalInfo.name;
   const isDashName = (s?: string) => !s || /^[\u2014\u2013\-]+$/.test(s.trim()) || s.trim().length <= 2;
-  const fullName = [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n)) ?? clientNameArg;
+  const hasClientInput = clientNameArg !== "Test Client" && clientNameArg.trim().length > 0;
+  const reportName = [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n));
+  const fullName = hasClientInput ? clientNameArg : (reportName ?? clientNameArg);
   const piAddr = report.personalInfo.currentAddress;
   const firstAddr = piAddr?.experian ?? piAddr?.equifax ?? piAddr?.transunion ?? "";
   let address = firstAddr;

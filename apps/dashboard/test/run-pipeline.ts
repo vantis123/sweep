@@ -24,7 +24,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 
-import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, normalizeReportName, type PositionedItem } from "@sweep/parsers";
+import { parseFSNAny, parseIIQ, parseSmartCredit, isFSNPdfFormat, extractPdfPositionedItems, normalizeReportName, titleCaseClientName, type PositionedItem } from "@sweep/parsers";
 import { captureFSN, captureIIQ, captureSmartCredit } from "@sweep/playwright-flows";
 import {
   ACCOUNT_DISPUTE_REASONS,
@@ -249,9 +249,17 @@ async function main() {
 
   const piName = report.personalInfo.name;
   const isDashName = (s?: string) => !s || /^[\u2014\u2013\-]+$/.test(s.trim()) || s.trim().length <= 2;
-  const rawFirstName =
-    [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n)) ?? clientName;
-  const firstName = normalizeReportName(rawFirstName, report.platform);
+  const hasClientInput = clientName !== "Test Client" && clientName.trim().length > 0;
+  let firstName: string;
+  if (hasClientInput) {
+    firstName = titleCaseClientName(clientName);
+  } else {
+    const reportName = [piName?.experian, piName?.equifax, piName?.transunion].find(n => !isDashName(n)) ?? "";
+    firstName = reportName ? titleCaseClientName(reportName) : "Test Client";
+    if (reportName && platform === "fsn") {
+      console.log(`     ⚠ No CLIENT name given — using report name as-is (MFSN name order may be wrong). Set CLIENT="First Last" for reliable letters.`);
+    }
+  }
   const piAddr = report.personalInfo.currentAddress;
   const firstAddr = (piAddr?.experian ?? piAddr?.equifax ?? piAddr?.transunion ?? "").trim();
   let address = firstAddr;
@@ -304,11 +312,9 @@ async function main() {
 
   const perBureauClient: Partial<Record<string, typeof client>> = {};
   for (const bureau of ["experian", "equifax", "transunion"] as const) {
-    const rawBureauName = piName?.[bureau];
-    const bureauName = isDashName(rawBureauName) ? firstName : normalizeReportName(rawBureauName!, report.platform);
     const bAddr = piAddr?.[bureau]?.trim() ?? "";
     const addrParts = bAddr ? splitAddr(bAddr) : { address, cityStateZip };
-    perBureauClient[bureau] = { ...client, fullName: bureauName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
+    perBureauClient[bureau] = { ...client, fullName: firstName, address: addrParts.address, cityStateZip: addrParts.cityStateZip };
   }
 
   const perBureau = buildAffidavitInputs({

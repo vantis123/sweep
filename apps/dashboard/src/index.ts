@@ -23,6 +23,7 @@ import {
   isFSNPdfFormat,
   extractPdfPositionedItems,
   normalizeReportName,
+  titleCaseClientName,
   type PositionedItem,
 } from "@sweep/parsers";
 import { readFile } from "node:fs/promises";
@@ -156,8 +157,12 @@ app.post("/api/pull", async (req, res) => {
         category: d.category,
         detail: d.detail,
       }));
-      const iiqFullName =
-        iiqReport.personalInfo.fullName || (body.clientName ?? "").trim();
+      const clientInput = (body.clientName ?? "").trim();
+      const iiqFullName = clientInput
+        ? titleCaseClientName(clientInput)
+        : (iiqReport.personalInfo.fullName
+          ? titleCaseClientName(iiqReport.personalInfo.fullName)
+          : "");
       return res.json({
         ok: true,
         clientSlug: slug(iiqFullName),
@@ -428,8 +433,12 @@ function prefillClient(report: ReturnType<typeof parseFSNAny>, name: string): Cl
     (m && (m.experian ?? m.equifax ?? m.transunion)) || "";
   const rawSsn = firstOf(pi.ssnLast4 as Partial<Record<string, string>>);
   const ssn = normalizeSsnLast4(rawSsn);
-  const rawName = firstOf(pi.name as Partial<Record<string, string>>) || name;
-  const name0 = normalizeNameOrder(rawName, report.platform);
+  const reportName = firstOf(pi.name as Partial<Record<string, string>>);
+  const name0 = name
+    ? titleCaseClientName(name)
+    : reportName
+      ? titleCaseClientName(reportName)
+      : "";
   const addr = firstOf(pi.currentAddress as Partial<Record<string, string>>);
   let address = addr;
   let cityStateZip = "";

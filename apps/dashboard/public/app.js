@@ -26,6 +26,7 @@
 
   const state = {
     clientSlug: '',
+    platform: '',
     disputables: [],
     personalInfoCandidates: [],
     accountReasons: [],
@@ -90,6 +91,7 @@
       }
 
       state.clientSlug = json.clientSlug || 'client';
+      state.platform = (json.report && json.report.platform) || platformSel.value || 'fsn';
       state.capturedReportPath = json.capturedReportPath || null;
       state.disputables = json.disputables || [];
       state.personalInfoCandidates = json.personalInfoCandidates || [];
@@ -254,6 +256,7 @@
           itemSelections,
           personalInfoSelections,
           letterDate,
+          platform: state.platform,
           capturedReportPath: state.capturedReportPath,
         }),
       });

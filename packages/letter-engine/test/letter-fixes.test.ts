@@ -212,6 +212,52 @@ console.log("\n── Per-bureau client override ──");
   assert(letters[0]!.input.client.fullName === "John A Smith", "bureau-specific client name used in letter header");
 }
 
+// ── Reason grouping: mixed item types get separate reason paragraphs ──
+
+{
+  console.log("\n── Reason grouping: mixed types get separate reasons ──");
+  const items: ItemSelection[] = [
+    { id: "acct-1", bureau: "experian", creditor: "BANK A", detail: "Charge-Off", reasonId: "chargeoff-not-mine" },
+    { id: "acct-2", bureau: "experian", creditor: "BANK B", detail: "Charge-Off", reasonId: "chargeoff-not-mine" },
+    { id: "inq-1", bureau: "experian", creditor: "LENDER X", detail: "Hard inquiry", reasonId: "unauthorized-inquiry" },
+    { id: "acct-3", bureau: "experian", creditor: "BANK C", detail: "30 Days Late", reasonId: "inaccurate-payment-history" },
+  ];
+  const letters = buildAffidavitInputs({
+    report: emptyReport(),
+    client: { fullName: "Test User", address: "123 Main", cityStateZip: "Dallas TX 75201", dob: "01/01/1990", ssnLast4: "1234" },
+    itemSelections: items,
+    personalInfoSelections: [],
+  });
+  assert(letters.length === 1, "one letter for experian");
+  const html = await renderAffidavitHtml(letters[0]!.input);
+  assert(html.includes("class=\"reason-group\""), "multiple reason groups rendered");
+  assert(html.includes("charge-offs are not my accounts"), "chargeoff reason present");
+  assert(html.includes("did not authorize these inquiries"), "inquiry reason present");
+  assert(html.includes("payment history reported on these accounts is inaccurate"), "late payment reason present");
+  assert(!html.includes("shared-reason\">These charge-offs"), "no single shared-reason with wrong type");
+}
+
+// ── Reason grouping: single type keeps flat layout ──
+
+{
+  console.log("\n── Reason grouping: single type keeps flat layout ──");
+  const items: ItemSelection[] = [
+    { id: "acct-1", bureau: "equifax", creditor: "BANK A", detail: "Collection", reasonId: "collection-never-validated" },
+    { id: "acct-2", bureau: "equifax", creditor: "BANK B", detail: "Collection", reasonId: "collection-never-validated" },
+  ];
+  const letters = buildAffidavitInputs({
+    report: emptyReport(),
+    client: { fullName: "Test User", address: "123 Main", cityStateZip: "Dallas TX 75201", dob: "01/01/1990", ssnLast4: "1234" },
+    itemSelections: items,
+    personalInfoSelections: [],
+  });
+  assert(letters.length === 1, "one letter for equifax");
+  const html = await renderAffidavitHtml(letters[0]!.input);
+  assert(!html.includes("class=\"reason-group\""), "single reason type uses flat layout");
+  assert(html.includes("shared-reason"), "shared-reason used for single type");
+  assert(html.includes("collection accounts have never been validated"), "collection reason in shared-reason");
+}
+
 // ── Summary ──
 
 console.log(`\n${"═".repeat(50)}`);

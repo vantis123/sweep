@@ -6,7 +6,7 @@
  */
 
 import { parseSmartCredit } from "../src/smartcredit.ts";
-import { normalizeReportName, namesMatchLoosely } from "../src/shared.ts";
+import { normalizeReportName, namesMatchLoosely, titleCaseClientName } from "../src/shared.ts";
 
 let passed = 0;
 let failed = 0;
@@ -74,7 +74,8 @@ Inquiries
 Creditor Contacts`;
 
   const report = parseSmartCredit(fixture);
-  assert(report.accounts.length === 1, `deduped to 1 account (got ${report.accounts.length})`);
+  // Identical-looking tradelines from separate blocks are real accounts — no collapse
+  assert(report.accounts.length === 2, `identical blocks kept as 2 accounts (got ${report.accounts.length})`);
   assert(report.accounts[0]?.creditor === "CAPITAL ONE BANK", "creditor preserved");
 }
 
@@ -218,6 +219,94 @@ Creditor Contacts`;
 
   const report = parseSmartCredit(fixture);
   assert(report.accounts.length === 2, `same creditor/# but different balance = 2 accounts (got ${report.accounts.length})`);
+}
+
+// ── Header count mismatch warning ──
+
+console.log("\n── Account History header count warning ──");
+
+{
+  const fixture = `TransUnion®
+Experian®
+Equifax®
+650
+640
+630
+Credit Report Date 01/15/2027
+Account History 3
+CAPITAL ONE BANK
+Account Number
+****1234
+****1234
+****1234
+Account Status
+Open
+Open
+Open
+Date Opened
+03/15/2020
+03/15/2020
+03/15/2020
+Balance
+$500
+$500
+$500
+Inquiries
+Creditor Contacts`;
+
+  const report = parseSmartCredit(fixture);
+  assert(report.accounts.length === 1, `parsed 1 account from header-count fixture (got ${report.accounts.length})`);
+  const countWarning = report.warnings.find(w => /Account History header says 3 but parsed 1/.test(w));
+  assert(countWarning !== undefined, `warning when header says 3 but parsed 1 (got: ${report.warnings.join("; ")})`);
+}
+
+{
+  const fixture = `TransUnion®
+Experian®
+Equifax®
+650
+640
+630
+Credit Report Date 01/15/2027
+Account History 1
+CAPITAL ONE BANK
+Account Number
+****1234
+****1234
+****1234
+Account Status
+Open
+Open
+Open
+Date Opened
+03/15/2020
+03/15/2020
+03/15/2020
+Balance
+$500
+$500
+$500
+Inquiries
+Creditor Contacts`;
+
+  const report = parseSmartCredit(fixture);
+  assert(report.accounts.length === 1, `parsed 1 account from matching-count fixture (got ${report.accounts.length})`);
+  const countWarning = report.warnings.find(w => /Account History header/.test(w));
+  assert(countWarning === undefined, `no warning when header matches parsed count (got: ${report.warnings.join("; ")})`);
+}
+
+// ── titleCaseClientName ──
+
+console.log("\n── titleCaseClientName (preserves hyphens + apostrophes) ──");
+
+{
+  assert(titleCaseClientName("GARCIA-LOPEZ") === "Garcia-Lopez", `GARCIA-LOPEZ → Garcia-Lopez (got ${titleCaseClientName("GARCIA-LOPEZ")})`);
+  assert(titleCaseClientName("O'BRIEN MARY") === "O'Brien Mary", `O'BRIEN MARY → O'Brien Mary (got ${titleCaseClientName("O'BRIEN MARY")})`);
+  assert(titleCaseClientName("john smith") === "John Smith", `john smith → John Smith`);
+  assert(titleCaseClientName("AISHWARYA THAKUR") === "Aishwarya Thakur", `AISHWARYA THAKUR → Aishwarya Thakur (got ${titleCaseClientName("AISHWARYA THAKUR")})`);
+  assert(titleCaseClientName("SMITH JR JOHN") === "Smith Jr John", `SMITH JR JOHN stays as-is (got ${titleCaseClientName("SMITH JR JOHN")})`);
+  assert(titleCaseClientName("GARCIA LOPEZ MARIA") === "Garcia Lopez Maria", `GARCIA LOPEZ MARIA stays as-is (got ${titleCaseClientName("GARCIA LOPEZ MARIA")})`);
+  assert(titleCaseClientName("  EXTRA   SPACES  ") === "Extra Spaces", `extra spaces collapsed`);
 }
 
 // ── Summary ──
